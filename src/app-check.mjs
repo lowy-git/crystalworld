@@ -37,11 +37,21 @@ const GL = {
   ARRAY_BUFFER: 0x8892, STATIC_DRAW: 0x88E4, DYNAMIC_DRAW: 0x88E8, FLOAT: 0x1406, TRIANGLES: 0x0004,
   DEPTH_TEST: 0x0B71, BLEND: 0x0BE2, SRC_ALPHA: 0x0302, ONE_MINUS_SRC_ALPHA: 0x0303,
   COLOR_BUFFER_BIT: 0x4000, DEPTH_BUFFER_BIT: 0x0100, LEQUAL: 0x0203, NO_ERROR: 0,
+  UNSIGNED_BYTE: 0x1401, ONE: 0x1, CULL_FACE: 0x0B44,
+  // 展馆渲染用到的（阴影图 / 倒影图离屏目标、噪声纹理）
+  TEXTURE0: 0x84C0, TEXTURE_2D: 0x0DE1, TEXTURE3: 0x84C3, RGBA: 0x1908, RGB: 0x1907,
+  REPEAT: 0x2901, CLAMP_TO_EDGE: 0x812F, TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
+  TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800, LINEAR: 0x2601, NEAREST: 0x2600,
+  TEXTURE_COMPARE_MODE: 0x884C, TEXTURE_COMPARE_FUNC: 0x884D, COMPARE_REF_TO_TEXTURE: 0x884E,
+  FRAMEBUFFER: 0x8D40, FRAMEBUFFER_COMPLETE: 0x8CD5, COLOR_ATTACHMENT0: 0x8CE0, DEPTH_ATTACHMENT: 0x8D00,
+  DEPTH_COMPONENT24: 0x81A3, DEPTH_COMPONENT16: 0x81A5, DEPTH_COMPONENT: 0x1902, UNSIGNED_INT: 0x1405,
+  RENDERBUFFER: 0x8D41, NONE: 0,
 };
 const glStat = {
   shaders: [], programs: [], log: [], draws: 0, verts: 0, binds: 0, uploads: 0,
   err: 0, uniforms: new Set(), attrs: new Set(), depthRange: null, clear: 0,
   viewport: [0, 0, 0, 0], blendFunc: null, depthFunc: null, uni: [], vao: 0,
+  fb: null, fbDraws: 0, drawLog: [], tex: [], texParams: [], units: {}, activeUnit: 0x84C0,
 };
 
 // ── GLSL 静态检查：本机没有可用的无头浏览器（Edge headless 退出码 13、
@@ -79,7 +89,7 @@ gl_VertexID gl_InstanceID gl_VertexIndex gl_DrawID gl_Layer gl_ViewportIndex
 gl_NumWorkGroups gl_WorkGroupID gl_LocalInvocationID gl_GlobalInvocationID gl_LocalInvocationIndex`
   .split(/\s+/).filter(Boolean));
 
-const GLSL_TYPE = "(?:void|bool|int|uint|float|double|vec[234]|ivec[234]|uvec[234]|bvec[234]|mat[234](?:x[234])?|sampler[123]D|samplerCube)";
+const GLSL_TYPE = "(?:void|bool|int|uint|float|double|vec[234]|ivec[234]|uvec[234]|bvec[234]|mat[234](?:x[234])?|(?:isampler|usampler|sampler)[123]D(?:Shadow)?|(?:isampler|usampler|sampler)Cube(?:Shadow)?|sampler2DArray|sampler2DMS(?:Array)?|image[123]D)";
 
 /** 返回 [] 表示没问题；否则是一串 "未声明标识符"（拼错名字就是编译失败） */
 function glslUndeclared(src) {
@@ -124,9 +134,23 @@ function glslUndeclared(src) {
     m = t.match(reLocal);
     if (m) { declarators(m[1]); continue; }
   }
-  for (const mm of s.matchAll(/\(([^()]*)\)/g)) {           // 函数形参
-    const p = mm[1].trim().match(new RegExp(`^(?:(?:lowp|mediump|highp)\\s+)?(?:const\\s+)?(?:in\\s+|out\\s+|inout\\s+)?${GLSL_TYPE}\\s+([A-Za-z_]\\w*)$`));
-    if (p) declared.add(p[1]);
+  // 函数形参：一个括号里可能有多个形参（vec3 n, vec3 v, out vec3 dif, out float spc），
+  // 旧版只按"整个括号 = 一个形参"匹配，多参函数的形参一个都没登记——靠别处恰好有同名局部变量才没误报。
+  for (const mm of s.matchAll(/\(([^()]*)\)/g)) {
+    let depth = 0, start = 0;
+    const list = mm[1];
+    const parts = [];
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (c === "[" || c === "(") depth++;
+      else if (c === "]" || c === ")") depth--;
+      else if (c === "," && depth === 0) { parts.push(list.slice(start, i)); start = i + 1; }
+    }
+    parts.push(list.slice(start));
+    for (const part of parts) {
+      const p = part.trim().match(new RegExp(`^(?:(?:lowp|mediump|highp)\\s+)?(?:const\\s+)?(?:(?:in|out|inout)\\s+)?${GLSL_TYPE}\\s+([A-Za-z_]\\w*)(?:\\[\\s*\\d*\\s*\\])?$`));
+      if (p) declared.add(p[1]);
+    }
   }
   const bad = [];
   const reId = /[A-Za-z_]\w*/g;
@@ -137,6 +161,72 @@ function glslUndeclared(src) {
     if (!declared.has(n) && !GLSL_BUILTIN.has(n) && !bad.includes(n)) bad.push(n);
   }
   return bad;
+}
+/* 迷你 GLSL 表达式求值器（只够算一条 gl_Position）：数/向量、+ − × ÷（标量与向量重载）、
+   vec2/3/4 构造、.xyz 摆取、max/min/length/dot。用来把着色器源码里的 clip 公式**当数据算一遍**，
+   而不是在 Node 里"照着重写一遍公式"——重写只能证明重写的那一份对，证明不了 GPU 看到的是什么。 */
+function glslEval(text, env) {
+  const toks = String(text).match(/[A-Za-z_]\w*|\d*\.?\d+(?:[eE][+-]?\d+)?|[-+*/().,]/g) || [];
+  let i = 0;
+  const eat = (t) => { if (toks[i] !== t) throw new Error(`GLSL 求值：期望 ${t}，实得 ${toks[i]}`); i++; };
+  const isV = Array.isArray;
+  const at = (v, k) => (isV(v) ? v[k] : v);
+  const bin = (a, b, f) => {
+    if (!isV(a) && !isV(b)) return f(a, b);
+    const n = Math.max(a.length || 1, b.length || 1), o = [];
+    for (let k = 0; k < n; k++) o.push(f(at(a, k), at(b, k)));
+    return o;
+  };
+  const fn = {
+    vec2: (...a) => a.flat(), vec3: (...a) => a.flat(), vec4: (...a) => a.flat(), float: (a) => a,
+    max: (a, b) => bin(a, b, Math.max), min: (a, b) => bin(a, b, Math.min),
+    length: (a) => Math.hypot(...(isV(a) ? a : [a])), dot: (a, b) => a.reduce((s, v, k) => s + v * b[k], 0),
+  };
+  function prim() {
+    const t = toks[i];
+    if (t === "(") { i++; const v = expr(); eat(")"); return v; }
+    if (/^(\d|\.\d)/.test(t)) { i++; return parseFloat(t); }
+    if (/^[A-Za-z_]/.test(t)) {
+      i++;
+      if (toks[i] === "(") {
+        i++; const args = [];
+        if (toks[i] !== ")") { args.push(expr()); while (toks[i] === ",") { i++; args.push(expr()); } }
+        eat(")");
+        if (!fn[t]) throw new Error(`GLSL 求值：不支持的函数 ${t}`);
+        return fn[t](...args);
+      }
+      if (!(t in env)) throw new Error(`GLSL 求值：未定义标识符 ${t}`);
+      return env[t];
+    }
+    throw new Error(`GLSL 求值：意外的记号 ${t}`);
+  }
+  function post() {
+    let v = prim();
+    while (toks[i] === ".") {
+      i++; const sw = toks[i]; i++;
+      if (!isV(v) || !/^[xyzw]+$/.test(sw)) throw new Error(`GLSL 求值：非法摆取 .${sw}`);
+      v = sw.length === 1 ? v["xyzw".indexOf(sw)] : [...sw].map(c => v["xyzw".indexOf(c)]);
+    }
+    return v;
+  }
+  function unary() {
+    if (toks[i] === "-") { i++; return bin(unary(), -1, (a, b) => a * b); }
+    if (toks[i] === "+") { i++; return unary(); }
+    return post();
+  }
+  function term() {
+    let v = unary();
+    while (toks[i] === "*" || toks[i] === "/") { const op = toks[i++]; const r = unary(); v = bin(v, r, op === "*" ? (a, b) => a * b : (a, b) => a / b); }
+    return v;
+  }
+  function expr() {
+    let v = term();
+    while (toks[i] === "+" || toks[i] === "-") { const op = toks[i++]; const r = term(); v = bin(v, r, op === "+" ? (a, b) => a + b : (a, b) => a - b); }
+    return v;
+  }
+  const out = expr();
+  if (i !== toks.length) throw new Error(`GLSL 求值：多余记号 ${toks.slice(i).join(" ")}`);
+  return out;
 }
 let glCurShader = null, glCurProg = null;
 const glStub = () => ({
@@ -167,19 +257,54 @@ const glStub = () => ({
   createBuffer() { return { data: null }; },
   bindBuffer(_t, b) { glStat.binds++; glCurBuf = b; },
   bufferData(_t, data) { if (glCurBuf) { glCurBuf.data = data; glStat.uploads++; glLastBuf = glCurBuf; } },
-  enable() {}, disable() {},
+  bufferSubData(_t, _o, data) { if (glCurBuf) glStat.uploads++; },
+  enable() {}, disable() {}, colorMask() {}, depthMask() {},
   depthFunc(f) { glStat.depthFunc = f; }, blendFunc(a, b) { glStat.blendFunc = [a, b]; },
   viewport(x, y, w, h) { glStat.viewport = [x, y, w, h]; },
   clearColor() {}, clearDepth() {}, clear(n) { glStat.clear += n; },
   depthRange(n, f) { glStat.depthRange = [n, f]; },
-  uniform1f(l, v) { if (l) glStat.uni.push([l.name, v]); },
-  uniform3fv(l, v) { if (l) glStat.uni.push([l.name, v]); },
-  uniformMatrix3fv(l, _t, v) { if (l) glStat.uni.push([l.name, v]); },
+  // uniform 上传一律记成 [名字, 值, 所属程序]：三个程序有同名 uniform（uRot/uShift/uScale），
+  // "某次绘制时某个 uniform 是多少"必须按程序分开查（展馆预通道的断言全靠它）
+  uniform1f(l, v) { pushU(l, v); },
+  uniform3fv(l, v) { pushU(l, v); },
+  uniformMatrix3fv(l, _t, v) { pushU(l, v); },
+  // 展馆渲染新增的上传：标量数组 / vec2 / vec4 / 采样器单元 / 4×4 光空间矩阵
+  uniform1i(l, v) { pushU(l, v); },
+  uniform1fv(l, v) { pushU(l, v); },
+  uniform2f(l, a, b) { pushU(l, [a, b]); },
+  uniform4f(l, a, b, c, d) { pushU(l, [a, b, c, d]); },
+  uniform4fv(l, v) { pushU(l, v); },
+  uniformMatrix4fv(l, _t, v) { pushU(l, v); },
+  // 纹理 / 帧缓冲 / 渲染缓冲：记下调用序列，供"预通道真的跑了"的断言用
+  activeTexture(u) { glStat.activeUnit = u; },
+  bindTexture(_t, tex) { glStat.units[glStat.activeUnit] = tex; },
+  createTexture() { const t = { kind: "tex" }; glStat.tex.push(t); return t; },
+  texImage2D(...a) { glStat.texParams.push(["texImage2D", a[2], a[3], a[4]]); },
+  texParameteri(_t, k, v) { glStat.texParams.push([k, v]); },
+  deleteTexture() {},
+  createFramebuffer() { const f = { kind: "fb" }; return f; },
+  bindFramebuffer(_t, fb) { glStat.fb = fb; },
+  checkFramebufferStatus() { return GL.FRAMEBUFFER_COMPLETE; },
+  framebufferTexture2D() {}, framebufferRenderbuffer() {},
+  drawBuffers() {}, readBuffer() {},
+  createRenderbuffer() { return { kind: "rb" }; },
+  bindRenderbuffer() {}, renderbufferStorage() {},
+  deleteFramebuffer() {}, deleteRenderbuffer() {},
   enableVertexAttribArray(i) { glStat.attrs.add("#" + i); },
+  disableVertexAttribArray() {},
   vertexAttribPointer() {},
-  drawArrays(mode, first, count) { glStat.draws++; if (mode === GL.TRIANGLES) { glStat.verts += count; glStat.lastVerts = count; } },
+  // 每一次绘制记一条：目标（null = 画布）/ 程序 / 当时上传日志的位置。阴影与倒影预通道是否真的跑了、
+  // 画台面时 uShadowK 是多少，都从这里查（draw 与 uniform 都是同步调用，顺序可信）
+  drawArrays(mode, first, count) {
+    glStat.draws++;
+    glStat.drawLog.push({ fb: glStat.fb, prog: glCurProg, at: glStat.uni.length, count, tri: mode === GL.TRIANGLES });
+    if (glStat.fb) glStat.fbDraws++;
+    if (mode === GL.TRIANGLES) { glStat.verts += count; glStat.lastVerts = count; }
+  },
+  getUniform(_p, l) { const e = glStat.uni.filter(x => x[0] === l.name).pop(); return e ? e[1] : null; },
   getError() { return GL.NO_ERROR; },
 });
+const pushU = (l, v) => { if (l) glStat.uni.push([l.name, v, glCurProg]); };
 let glCurBuf = null;
 let glLastBuf = null;
 let glLastCanvas = null;
@@ -1044,25 +1169,43 @@ const glLastOptsOk = (glw, vw, vh) => {
   return Number(m[1]) === Math.round(vw * dpr) && Number(m[2]) === Math.round(vh * dpr);
 };
 {
-  // 1) 桩里录到了几个着色器/程序（晶体 2 个 + 3D 场景 2 个）
+  // 1) 桩里录到了几个着色器/程序（晶体 2 个 + 3D 场景 2 个 + 阴影深度通道 2 个）
   check("WebGL 桩已装（getContext 按 type 分流）", run(`typeof glInit`) === "function" && glStat.shaders.length >= 2, `shaders=${glStat.shaders.length}`);
-  check("四个着色器（晶体 VS/FS + 场景 VS/FS）都编译通过", glStat.shaders.length === 4 && glStat.shaders.every(s => s.compiled),
-    glStat.shaders.map(s => `${s.type === 0x8B31 ? "VS" : "FS"}:${s.compiled ? "ok" : s.log}`).join(" "));
+  check("六个着色器（晶体 VS/FS + 场景 VS/FS + 阴影 VS/FS）都编译通过", glStat.shaders.length === 6 && glStat.shaders.every(s => s.compiled),
+    glStat.shaders.map(s => `${s.type === GL.VERTEX_SHADER ? "VS" : "FS"}:${s.compiled ? "ok" : s.log}`).join(" "));
   check("着色器 info log 干净（无 warning）", glStat.shaders.every(s => s.log === ""), JSON.stringify(glStat.shaders.map(s => s.log)));
-  check("两个程序（晶体 + 场景）都链接成功且 info log 干净", glStat.programs.length === 2 && glStat.programs.every(p => p.linked && p.log === ""));
+  check("三个程序（晶体 + 场景 + 阴影深度通道）都链接成功且 info log 干净", glStat.programs.length === 3 && glStat.programs.every(p => p.linked && p.log === ""),
+    `programs=${glStat.programs.length} linked=${glStat.programs.map(p => p.linked).join(",")}`);
   check("深度测试开启且用 LEQUAL", glStat.depthFunc === 0x0203, String(glStat.depthFunc));
   check("混合函数 = SRC_ALPHA / ONE_MINUS_SRC_ALPHA", JSON.stringify(glStat.blendFunc) === "[770,771]", JSON.stringify(glStat.blendFunc));
 
   // 2) 着色器里声明的每个 uniform/attribute，JS 都必须拿到非 null location
-  const src = glStat.shaders.map(s => s.src).join("\n");
-  const declU = [...src.matchAll(/uniform\s+\w+\s+(\w+)/g)].map(m => m[1]);
-  const declA = [...src.matchAll(/(?:in|layout\s*\(location\s*=\s*\d+\s*\)\s*in)\s+\w+\s+(\w+)/g)]
-    .map(m => m[1]).filter(n => n !== "vCol" && n !== "vFront" && n !== "vPos" && n !== "vNrm" && n !== "vUV" && n !== "vLocal");
   const uniq = (a) => [...new Set(a)];
-  const missU = uniq(declU).filter(n => !glStat.uniforms.has(n));
-  const missA = uniq(declA).filter(n => !glStat.attrs.has(n));
+  // uniform 声明可能是逗号列表（uniform float a, b[3];），也会带行尾注释：先去注释再按声明拆
+  const glslUniforms = (s) => [...String(s).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "").matchAll(/uniform\s+\w+\s+([^;]+);/g)]
+    .flatMap(m => m[1].split(",").map(x => (x.trim().match(/^([A-Za-z_]\w*)/) || [])[1]).filter(Boolean));
+  const src = glStat.shaders.map(s => s.src).join("\n");
+  const declU = uniq(glslUniforms(src));
+  // attribute 只在**顶点**着色器里声明（片元着色器的 in 是 varying，JS 不会去取 location）
+  const vsrc = glStat.shaders.filter(s => s.type === GL.VERTEX_SHADER).map(s => s.src).join("\n");
+  const declA = uniq([...vsrc.matchAll(/layout\s*\(\s*location\s*=\s*\d+\s*\)\s+in\s+\w+\s+(\w+)/g)].map(m => m[1]));
+  const missU = declU.filter(n => !glStat.uniforms.has(n));
+  const missA = declA.filter(n => !glStat.attrs.has(n));
   check("着色器声明的 uniform 全部在 JS 有 location", missU.length === 0, `missing=[${missU}]`);
   check("着色器声明的 attribute 全部在 JS 有 location", missA.length === 0, `missing=[${missA}]`);
+  // 2b) 场景程序（SC_VS + SC_FS）声明的每一个 uniform 都必须在名单 SC_UNI 里。
+  // uShadowK 曾漏在名单外：scUni.uShadowK 是 undefined，gl.uniform1f(undefined, …) 被 WebGL 静默丢弃，
+  // 投影开关两端像素完全一样。上面那条只查"取过的名字都在声明里"，查不出"声明了却从没取"。
+  {
+    const scSh = glStat.shaders.filter(s => /\bvObj\b/.test(s.src));     // SC_VS（out）与 SC_FS（in）；晶体/阴影响着色器没有它
+    const scU = uniq(glslUniforms(scSh.map(s => s.src).join("\n")));
+    const list = run(`SC_UNI`);
+    const notListed = scU.filter(n => !list.includes(n));
+    const notReal = list.filter(n => !scU.includes(n));
+    check("SC_UNI 名单与场景着色器声明的 uniform 完全一致（漏一个 = 该 uniform 被静默丢弃）",
+      scSh.length === 2 && notListed.length === 0 && notReal.length === 0,
+      `场景着色器=${scSh.length} 声明却没进名单=[${notListed}] 名单里多余=[${notReal}]`);
+  }
   const badLoc = glStat.uni.filter(([n]) => n.startsWith("#") || n === "null" || n === "undefined");
   check("没有查不到 location 的 uniform 被上传", badLoc.length === 0, JSON.stringify(badLoc.slice(0, 5)));
 
@@ -1074,10 +1217,12 @@ const glLastOptsOk = (glw, vw, vh) => {
   // 3b) 防裂缝改成顶点着色器外扩：必须有面心属性 + 外扩算式 + 每顶点 12 个 float。
   // 关掉棱线时晶体不能自己长出一圈假轮廓——那是旧的 2D 补缝描边造成的，
   // 它按"棱中点一次着色"取色，而 GL 是逐像素着色，掠射处菲涅耳差得远。
-  check("顶点着色器带面心属性与 0.8px 外扩（用于消掉抗锯齿裂缝）", (() => {
+  check("顶点着色器带面心属性与外扩（沿面心→顶点方向推 1px，写进 clip 的 xy——用于消掉抗锯齿裂缝）", (() => {
     const vs = run(`GL_VS`);
-    return /layout\(location=3\)\s+in\s+vec3\s+aCen/.test(vs) && /sp\s*\+=\s*d\s*\/\s*dl/.test(vs) && run(`GL_STRIDE`) === 12;
-  })());
+    // 外扩量 ex 加在 NDC 上；clip = (NDC·z, z)，所以必须写成 "+ ex.x) * z" 才在除完 w 后仍是 1px
+    return /layout\(location=3\)\s+in\s+vec3\s+aCen/.test(vs) && /ex\s*=\s*d\s*\/\s*dl\s*\*\s*vec2\(2\.0\s*\/\s*uVw,\s*2\.0\s*\/\s*uVh\)/.test(vs)
+      && /\+ ex\.x\)\s*\*\s*z\b/.test(vs) && /\+ ex\.y\)\s*\*\s*z\b/.test(vs) && run(`GL_STRIDE`) === 12;
+  })(), "ex=" + (String(run(`GL_VS`)).match(/vec2 ex[\s\S]*?;/g) || []).join(" ").replace(/\s+/g, " "));
   check("paintOverlay 不再补缝描边（否则关掉棱线也会有一圈假棱）", (() => {
     const a = html.indexOf("function paintOverlay(");
     const src = html.slice(a, html.indexOf("function paintFaces2D(", a));
@@ -1196,23 +1341,44 @@ const glLastOptsOk = (glw, vw, vh) => {
 
   // 5c) 【同类致命 bug 的第二道防线】上面的比对是「照着重写一遍公式」，
   //     所以它只能证明我重写的公式对，**证明不了 GPU 真正看到的 clip 空间**。
-  //     GPU 会把 gl_Position.xyz 除以 gl_Position.w。xy 既然已经是换算好的 NDC，
-  //     第 4 个分量就必须是常量 1.0；一旦写成 z（≈6–8），画面会整体缩成 1/z 并往中心吸，
-  //     而 2D 棱线不除 —— 正是"棱线飘在晶体外、且随旋转呼吸"。
-  //     这里从着色器源码里把 gl_Position 的四个分量抠出来，按 GPU 的规则除一遍再比。
-  check("gl_Position.w 是常量 1.0（GPU 的透视除法不会把画面再缩一遍）", (() => {
-    // 顶层逗号拆分：z 分量里嵌套的括号也带逗号，直接 split(",") 会把 4 个分量数成 5 个。
-    // （旧版此断言返回字符串——字符串恒真，等于从不设卡；这版改成真正的布尔判定。）
-    const wOf = (src) => {
-      const m = /gl_Position\s*=\s*vec4\s*\(([\s\S]*?)\)\s*;/.exec(String(src || ""));
-      if (!m) return null;
-      let s = m[1];
-      while (/\([^()]*\)/.test(s)) s = s.replace(/\([^()]*\)/g, "\u0000");
-      return s.split(",").map(x => x.trim());
-    };
-    const a = wOf(run(`GL_VS`)), b = wOf(run(`SC_VS`));
-    return a !== null && a.length === 4 && a[3] === "1.0" && b !== null && b.length === 4 && b[3] === "1.0";
-  })(), `gl=${(() => { const m = /gl_Position\s*=\s*vec4\s*\(([\s\S]*?)\)\s*;/.exec(String(run("GL_VS") || "")); return m ? m[1].replace(/\s+/g, " ").slice(0, 100) : "?"; })()}`);
+  //     GPU 会把 gl_Position.xyz 除以 gl_Position.w。现在 w 不再是常数 1.0，而是视深度 z
+  //     （varying 需要透视校正插值；w=1 时台面/晶面上的片元坐标是屏幕线性插值的错值），
+  //     所以 xyz 必须**先乘同一个 z**：除完 w 的 xy 与深度要和旧写法逐位相同。
+  //     两条反例都出过事：只把 w 改成 z 而不乘 xyz → 晶体缩成 1/7 往中心吸；
+  //     外扩量 ex 没乘 z → 除完只剩 1/z 像素。
+  //     这里把着色器源码里的 gl_Position 表达式**当数据求值**（迷你 GLSL 求值器），
+  //     按真实 uniform + 真实顶点算出 clip，再照 GPU 的规则除一遍，与 2D 投影逐项比。
+  const clipRhs = (vs) => {
+    const a = String(vs).indexOf("gl_Position");
+    const o = String(vs).indexOf("(", a);
+    let d = 0, k = o;
+    for (; k < String(vs).length; k++) { if (String(vs)[k] === "(") d++; else if (String(vs)[k] === ")" && --d === 0) break; }
+    return a < 0 || o < 0 ? null : String(vs).slice(a + "gl_Position".length, k + 1).replace(/^[\s=]+/, "");
+  };
+  const gpuSees = (tag, vsName, ex) => {
+    try {
+      const rhs = clipRhs(run(vsName));
+      const Rot = lastU("uRot"), sh = lastU("uShift");
+      if (!rhs || !Rot || Rot.length !== 9 || !sh) { check(tag, false, "缺 gl_Position 或 uRot/uShift 未上传"); return; }
+      const v = JSON.parse(run(`JSON.stringify(GEO.P[0])`));
+      const w = [0, 1, 2].map(r => Rot[r] * v[0] + Rot[3 + r] * v[1] + Rot[6 + r] * v[2] + sh[r]);   // 列主：与上面 glNdcNow 同一读法
+      const u = Object.fromEntries(["uDist", "uFoc", "uCx", "uCy", "uVw", "uVh", "uZn", "uZf"].map(n => [n, lastU(n)]));
+      const z = Math.max(u.uDist - w[2], 0.4);
+      const c = glslEval(rhs, { ...u, w, z, ex });
+      const got = [c[0] / c[3], c[1] / c[3], c[2] / c[3]];
+      const want = [((u.uCx + w[0] * u.uFoc / z) / u.uVw) * 2 - 1 + ex[0], 1 - ((u.uCy - w[1] * u.uFoc / z) / u.uVh) * 2 + ex[1],
+                    2 * (z - u.uZn) / (u.uZf - u.uZn) - 1];
+      const worst = Math.max(...got.map((g, k) => Math.abs(g - want[k])));
+      check(tag, c.length === 4 && Math.abs(c[3] - z) < 1e-9 && worst < 1e-9, `clip.w−z=${(c[3] - z).toExponential(1)} xyz/w 最大偏差 ${worst.toExponential(2)}`);
+    } catch (e) { check(tag, false, String(e && e.message || e)); }
+  };
+  gpuSees("晶体 VS：GPU 实际除完 w 的 NDC/深度 = 2D 投影（w = 视深度 z）", "GL_VS", [0, 0]);
+  gpuSees("晶体 VS：外扩量 ex 乘了 z——除完 w 后仍是整 1px", "GL_VS", [0.0037, -0.0021]);
+  gpuSees("场景 VS：GPU 实际除完 w 的 NDC/深度 = 同一投影公式（台面透视校正的插值前提）", "SC_VS", [0, 0]);
+  check("两个顶点着色器的深度下限一致：源码写 max(uDist − w.z, 0.4)，且 CPU 近平面裁剪面高于它（裁完的顶点不会被夹）", (() => {
+    const floor = (vs) => /float z = max\(uDist - w\.z, 0\.4\);/.test(String(vs));
+    return floor(run(`GL_VS`)) && floor(run(`SC_VS`)) && run(`SC_NEAR`) > 0.4 && run(`SC_NEAR`) < 1;
+  })(), `SC_NEAR=${run(`SC_NEAR`)}`);
 
   // 6) 旋转只改 uniform、不重传缓冲：连画两帧，uploads 不增加
   const up0 = glStat.uploads;
@@ -1519,11 +1685,13 @@ const glLastOptsOk = (glw, vw, vh) => {
     })()`);
     return Number(r) < 1e-6;
   })(), `worst=${run(`(() => { const gy = state.groupYaw || 0, u = rotYv(SC_PRE_N, -gy); let hRef = 1e9; for (const v of GEO.P) hRef = Math.min(hRef, dot(v, u)); return hRef.toFixed(4); })()`)}`);
-  check("GL 的实例变换与 2D 同源（uRot 含 RyG、uShift 过相机旋转——源码级）", (() => {
-    const a = html.indexOf("function glRender(");
-    const src = html.slice(a, html.indexOf("function cwDiag(", a));
-    return /mm3\(mm3\(R, RyG\), Ry\)/.test(src) && /mv\(mm3\(R, RyG\), shift\)/.test(src)
-      && /it\.main \? mm3\(R, Ry\)/.test(src);
+  check("GL 的实例变换与 2D 同源（glInstXform：Rt 含 RyG、shift 过相机旋转——源码级，且 glRender 用它）", (() => {
+    const a = html.indexOf("function glInstXform(");
+    const src = html.slice(a, html.indexOf("function glInstMaterial(", a));
+    const r = html.indexOf("function glRender(");
+    const rend = html.slice(r, html.indexOf("function cwDiag(", r));
+    return a > 0 && r > 0 && /it\.main \? mm3\(R, Ry\) : mm3\(mm3\(R, RyG\), Ry\)/.test(src)
+      && /glInstXform\(it, R\)/.test(rend) && /it\.main \? new Float32Array\(3\) : new Float32Array\(\s*mv\(mm3\(R, RyG\), shift\)\)/.test(rend);
   })());
   check("两窗体路由：#/browse 卡片墙按矿物分组（12 组头 + 全部晶体卡 + 缩略图）", (() => {
     const r = run(`JSON.stringify((() => {
@@ -1921,24 +2089,29 @@ check("三套主题变量都定义（dark / light / auto）", (() => {
   const has = (sel) => new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{").test(html);
   return has(':root[data-theme="dark"]') && has(':root[data-theme="light"]') && has(':root[data-theme="auto"]');
 })());
-check("gl_Position.w 是常量 1.0（GPU 会除掉它，给了 z 画面会被吸进中心）", (() => {
-  const src = run(`GL_VS`);
-  // 分量里还有括号（max(uZf-uZn,1e-4)），不能按 [^)]* 截
-  const m = /gl_Position\s*=\s*vec4\(/.exec(src);
-  if (!m) return false;
-  const body = src.slice(m.index + m[0].length, src.indexOf(");", m.index) + 1);
-  // 按顶层逗号切
-  let depth = 0, parts = [], cur = "";
-  for (const ch of body) {
-    if (ch === "(") depth++;
-    if (ch === ")") depth--;
-    if (ch === "," && depth === 0) { parts.push(cur.trim()); cur = ""; continue; }
-    cur += ch;
-  }
-  if (cur.trim()) parts.push(cur.trim());
-  if (parts.length === 4) parts[3] = parts[3].replace(/\)\s*$/, "");   // 尾巴上还带一个右括号
-  return parts.length === 4 && parts[3] === "1.0";
-})(), () => { const m = /gl_Position\s*=\s*vec4\(/.exec(run(`GL_VS`)); return m ? run(`GL_VS`).slice(m.index, m.index + 120).replace(/\s+/g, " ") : "未找到"; });
+check("gl_Position 的第 4 个分量是视深度 z（源码级；数值验证见上面「GPU 实际除完 w」三条）", (() => {
+  // 把 vec4(...) 的实参按顶层逗号切开（分量里嵌套的括号也带逗号，不能直接 split）
+  const partsOf = (vs) => {
+    const m = /gl_Position\s*=\s*vec4\s*\(/.exec(vs);
+    if (!m) return null;
+    let d = 1, cur = "", parts = [];
+    for (let k = m.index + m[0].length; k < vs.length && d > 0; k++) {
+      const ch = vs[k];
+      if (ch === "(") d++;
+      if (ch === ")") { d--; if (d === 0) break; }
+      if (ch === "," && d === 1) { parts.push(cur.trim()); cur = ""; continue; }
+      cur += ch;
+    }
+    parts.push(cur.trim());
+    return parts;
+  };
+  const ok = (vsName) => {
+    const p = partsOf(String(run(vsName)));
+    // w = z；xyz 每个分量都乘了 z（clip = NDC·z 的仿射式：常数项×z + 与 w 成正比的项，GPU 除完还原成 NDC）
+    return !!p && p.length === 4 && p[3] === "z" && p.slice(0, 3).every(x => /\*\s*z\b/.test(x));
+  };
+  return ok("GL_VS") && ok("SC_VS");
+})(), (() => { const vs = String(run("GL_VS")), m = /gl_Position\s*=\s*vec4\(/.exec(vs); return m ? vs.slice(m.index, m.index + 150).replace(/\s+/g, " ") : "未找到"; })());
 check("HUD 文字颜色跟着场景明暗走（浅场景深字、深场景浅字）", (() => {
   const cls = (bg) => { run(`state.bg = "${bg}"; draw();`); return [...document.body.classList._s].join(","); };
   const paper = cls("paper"), nature = cls("nature"), voidBg = cls("void");
@@ -2137,6 +2310,402 @@ check("光源绕行每步角度恒定（不会越转越快）", (() => {
 check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）", /let\s+lightBase\s*=\s*null/.test(html)
   && /lightBase\s*\+\s*lightPhase/.test(html)
   && !/az\s*=\s*\(\(state\.lightAz\s*\?\?\s*35\)\s*\+\s*lightPhase/.test(html));
+
+
+/* ── 第十八轮：展馆渲染（世界系灯位 / 阴影图 / 倒影 / 近平面裁剪 / 展台与灯具网格） ──
+   这一轮改的是"画出来对不对"，桩里看不到像素。所以断言分三类：
+   ① 纯函数的数学性质（裁剪器、光空间矩阵、网格绕序）——在 Node 里算死；
+   ② GL 调用序列（预通道是否真的执行、画台面时各开关量是多少）——桩按同步顺序记下每一次绘制；
+   ③ 状态与控件（灯钉在世界系、滑杆、重置、离页清理）。                                   */
+{
+  const progKind = (p) => { const s = p && p.attached ? p.attached.map(x => x.src).join("\n") : ""; return /\buLVP\b/.test(s) && !/\buFoc\b/.test(s) ? "shadow" : /\bvObj\b/.test(s) ? "scene" : "crystal"; };
+  // 某次绘制时、它那个程序上的某个 uniform 是多少（上传日志按时间排，倒着找最近一条；每帧都会重传，封顶 3 万条足够）
+  const uniAt = (d, name) => { for (let k = d.at - 1, lo = Math.max(0, d.at - 30000); k >= lo; k--) { const e = glStat.uni[k]; if (e[0] === name && e[2] === d.prog) return e[1]; } return undefined; };
+  const NUMS = ["uMat", "uShadowK", "uReflK", "uShift", "uRot", "uLVP", "uLampP", "uLampA", "uLampW", "uShadowBias", "uPed"];
+  // 画一帧，返回这一帧的全部绘制（每条：off=画进离屏目标 / kind=程序 / n=顶点数 / 各 uniform 的当时值）
+  const frame = (setup) => {
+    run(setup);
+    const from = glStat.drawLog.length;
+    run(`draw();`);
+    return glStat.drawLog.slice(from).filter(d => d.tri && d.count > 0).map(d => {
+      const o = { off: !!d.fb, kind: progKind(d.prog), n: d.count };
+      for (const k of NUMS) { const v = uniAt(d, k); o[k] = v && v.length !== undefined ? Array.from(v) : v; }
+      return o;
+    });
+  };
+  const same = (a, b, tol = 1e-6) => !!a && !!b && a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= tol);
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+  const ENTER = `location.hash = "#/m/pyrite/navajun"; applyRoute(); state.turntable = false;`;
+
+  // ── ① 世界系灯位 ──
+  run(`location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false;`);
+  {
+    const r = J(`(() => { location.hash = "#/m/pyrite/navajun"; applyRoute(); const t = state.turntable; state.turntable = false;
+      return { turn: t, zoom: state.zoom, zb: state.zoomBase, mw: !!MW, n: MW ? MW.dirs.length : 0, user: MW ? MW.user.length : 0 }; })()`);
+    check("进矿物页：默认开转台、视野对焦标本（zoom = zoomBase）、世界系灯位已建立（6 盏 / 3 个可调）", r.turn === true && r.zoom === r.zb && r.mw && r.n === 6 && r.user === 3, JSON.stringify(r));
+  }
+  {
+    const r = J(`(() => {
+      const d0 = MW.dirs.slice(0, 3).map(d => d.slice());
+      state.quat = qNorm(qMul(state.quat, qAxis(0.3, 0.7, 0.2, 0.9))); draw();
+      const R = qToMat(state.quat);
+      let worstMw = 0, worstView = 0;
+      for (let i = 0; i < 3; i++) {
+        for (let k = 0; k < 3; k++) worstMw = Math.max(worstMw, Math.abs(MW.dirs[i][k] - d0[i][k]));
+        const v = mv(R, MW.dirs[i]);
+        for (let k = 0; k < 3; k++) worstView = Math.max(worstView, Math.abs(LIGHTS[i].dir[k] - v[k]));
+      }
+      return { worstMw, worstView, unit: Math.abs(Math.hypot(...MW.dirs[0]) - 1), world: MW.dirs[0].map(x => +x.toFixed(4)), view: LIGHTS[0].dir.map(x => +x.toFixed(4)) };
+    })()`);
+    check("矿物页：灯钉在世界系——转相机后视空间灯向 = R × 世界灯向，世界灯向逐位不动", r.worstMw < 1e-12 && r.worstView < 1e-9 && r.unit < 1e-9, JSON.stringify(r));
+  }
+  {
+    const v = run(`MUSE_VIEW_LAMPS`);
+    const r = J(`(() => {
+      const rig = scRigFor(glLastProject, sceneList(state.bg));
+      return { el: MW.dirs.slice(0, 3).map(d => Math.asin(Math.max(-1, Math.min(1, d[2]))) * 180 / Math.PI), low: Math.min(...rig.Lw.map(w => w[2])) };
+    })()`);
+    check("默认三点布光：主灯偏离相机方位 ≥40°、高度 25–45°；轮廓灯在对侧高位；补灯低位；展台上的灯不低于台面上方约 10°", v.length === 3 && Math.abs(v[0][0]) >= 40 && v[0][1] >= 25 && v[0][1] <= 45
+      && v[1][0] * v[0][0] < 0 && Math.abs(v[1][0]) >= 90 && v[1][1] >= 15 && Math.abs(v[2][1]) <= 15
+      && r.el[0] >= 25 && r.el[0] <= 50 && r.low >= 0.16, "视空间=" + JSON.stringify(run(`MUSE_VIEW_LAMPS`)) + " 世界高度角=" + JSON.stringify(r.el.map(x => +x.toFixed(1))));
+  }
+  {
+    const r = J(`(() => {
+      MW.user = [false, false, false]; MW.dirs[0] = [0, 0, 1]; MW.dirs[2] = [0, 0, 1];
+      museSetLamp(1, 60, 25);
+      const want = museWorldDir(60, 25), got = MW.dirs[1].slice();
+      museRigReset();
+      const kept = Math.max(...MW.dirs[1].map((x, k) => Math.abs(x - want[k])));
+      const a = MUSE_VIEW_LAMPS[0], e0 = a[1] * Math.PI / 180;
+      const want0 = mv(mT(MW.r0), [Math.sin(a[0] * Math.PI / 180) * Math.cos(e0), Math.sin(e0), Math.cos(a[0] * Math.PI / 180) * Math.cos(e0)]);
+      const back = Math.max(...MW.dirs[0].map((x, k) => Math.abs(x - want0[k])));
+      return { got, want, kept, back, user: MW.user.slice(), ang: museDirAngles(MW.dirs[1]) };
+    })()`);
+    run(`MW.user = [false, false, false]; museRigReset();`);       // 还原：后面的断言要按默认布光算
+    check("灯位滑杆写世界系并记 user；重置布光只复位没手调过的灯", r.user.join() === "false,true,false" && same(r.got, r.want, 1e-9) && r.kept < 1e-12 && r.back < 1e-9, JSON.stringify({ user: r.user, lamp1: r.ang, kept: r.kept, back: r.back }));
+  }
+  {
+    const ids = ["msLamp", "msAz", "msAzVal", "msEl", "msElVal", "msDist", "msDistVal", "msShadow", "msRefl"];
+    const inHtml = ids.filter(id => html.indexOf(`id="${id}"`) < 0);
+    let r = null, err = "";
+    try {
+      r = J(`(() => {
+        renderMuseLamps();
+        const tabs = document.getElementById("msLamp").children.map(b => { b.onclick(); return state.museLampSel; });
+        state.museShadow = true; state.museRefl = true;
+        const sh = document.getElementById("msShadow"); sh.checked = false; sh.onchange();
+        const rf = document.getElementById("msRefl"); rf.checked = false; rf.onchange();
+        const az = document.getElementById("msAz"); az.value = "77"; az.oninput();
+        const ang = museDirAngles(MW.dirs[state.museLampSel]);
+        const dist = document.getElementById("msDist"); dist.value = "120"; dist.oninput();
+        return { tabs, shadow: state.museShadow, refl: state.museRefl, az: ang.az, dist: state.lampDistCM, lampDist: pedParams().lampDist * pedParams().cm };
+      })()`);
+    } catch (e) { err = String(e && e.message || e); }
+    run(`state.museShadow = true; state.museRefl = true; state.lampDistCM = 70;`);
+    check("展柜栏灯位控件在 HTML 里真实存在，且逐个操作有效（灯页签 / 方位 / 高度 / 灯距 / 投影 / 倒影）", inHtml.length === 0 && !!r && !err && r.tabs.join() === "0,1,2" && r.shadow === false && r.refl === false
+      && Math.abs(r.az - 77) <= 1 && r.dist === 120 && Math.abs(r.lampDist - 120) < 1e-9, (inHtml.length ? "缺控件=" + inHtml.join(",") + " " : "") + (err || JSON.stringify(r)));
+  }
+  {
+    run(ENTER);
+    const inPage = run(`!!MW`);
+    run(`location.hash = "#/studio"; applyRoute();`);
+    const out = run(`MW`);
+    run(ENTER);
+    check("出矿物页：世界系灯位清空（灯回到相机上）", inPage === true && out === null && run(`!!MW`) === true, "");
+  }
+
+  // ── ② GL 调用序列：预通道与各开关量 ──
+  run(`state.museShadow = true; state.museRefl = true; state.backboard = false; state.lightVis = true; state.groupYaw = 0;`);
+  {
+    const f = frame(`state.bg = "black"; state.base = "matrix";`);
+    const sh = f.filter(d => d.off && d.kind === "shadow");
+    // 期望：第 1 条 = 基岩（单位旋转、位移只有台面系偏移 −s），之后每颗晶体一条，变换 = glInstXform 给主通道的那套再平移 −s
+    const e = J(`(() => { const insts = sceneList(state.bg), s = scContact(glLastProject, insts).s, R = qToMat(state.quat);
+      return { s, insts: insts.map(it => { const xf = glInstXform(it, R); const ms = it.main ? [0, 0, 0] : mv(xf.RyG, xf.shift);
+        return { rot: Array.from(colMajorM(it.main ? xf.Ry : mm3(xf.RyG, xf.Ry))), shift: [ms[0], ms[1], ms[2] - s] }; }) }; })()`);
+    const okCrystals = sh.slice(1).every((d, j) => e.insts[j] && same(d.uRot, e.insts[j].rot, 1e-6) && same(d.uShift, e.insts[j].shift, 1e-6));
+    check("阴影预通道真的执行：离屏目标上有阴影程序的绘制（基岩 1 条 + 每颗晶体 1 条），都带同一个 16 元光空间矩阵、台面系偏移", sh.length === e.insts.length + 1
+      && same(sh[0].uRot, [1, 0, 0, 0, 1, 0, 0, 0, 1]) && same(sh[0].uShift, [0, 0, -e.s], 1e-6) && okCrystals
+      && sh.every(d => d.uLVP && d.uLVP.length === 16 && same(d.uLVP, sh[0].uLVP, 0) && d.uShift && d.uShift.length === 3),
+      `阴影绘制=${sh.length}（期望 ${e.insts.length + 1}） 晶体变换一致=${okCrystals} 基岩位移z=${sh[0] && sh[0].uShift && sh[0].uShift[2].toFixed(5)} −s=${(-e.s).toFixed(5)}`);
+  }
+  {
+    const f = frame(``);
+    const recv = f.find(d => !d.off && d.kind === "scene" && d.uMat === 5 && d.uShadowK > 0);   // 基岩走射灯材质（uMat=5），黑底与展台同一套
+    const lamps = f.filter(d => !d.off && d.kind === "scene" && d.uMat === 4).length;
+    const glows = f.filter(d => !d.off && d.kind === "scene" && d.uMat === 6).length;
+    // 灯模是真实几何：灯在相机背后（视深度 < 近平面）时整盏被近平面裁掉，不画——期望条数 = 开着且在相机前方的灯数
+    const front = J(`(() => { const rig = scRigFor(glLastProject, sceneList(state.bg));
+      return [0, 1, 2].filter(i => state.lampOn[i] !== false && LIGHTS[i].inten > 0.0005 && GL_DIST - rig.lampPv[i][2] >= SC_NEAR).length; })()`);
+    check("主通道：基岩带射灯 uniform（灯位/灯轴/配光各 9 元）与阴影偏移量；相机前方的灯各有灯模 + 光晕，相机背后的不画", !!recv && recv.uLampP && recv.uLampP.length === 9 && recv.uLampA.length === 9
+      && recv.uLampW.length === 9 && recv.uShadowBias > 0 && recv.uPed.length === 4 && lamps === front && glows === front && front >= 1,
+      `灯模=${lamps} 光晕=${glows} 相机前方的灯=${front} ` + JSON.stringify({ lampP: recv && recv.uLampP && recv.uLampP.map(x => +x.toFixed(3)), bias: recv && recv.uShadowBias, ped: recv && recv.uPed }));
+  }
+  {
+    const f = frame(`state.museShadow = false;`);
+    run(`state.museShadow = true;`);
+    check("关投影：这一帧完全没有阴影程序的绘制，受影面的 uShadowK 全为 0", !f.some(d => d.kind === "shadow") && f.filter(d => !d.off && d.kind === "scene" && (d.uMat < 4 || d.uMat === 5)).every(d => d.uShadowK === 0), "");
+  }
+  {
+    const f = frame(`state.lightVis = false;`);
+    run(`state.lightVis = true;`);
+    check("关灯具显示：不再画灯模与光晕（灯照常照亮场景）", !f.some(d => d.kind === "scene" && (d.uMat === 4 || d.uMat === 6)), "");
+  }
+  {
+    // 全黑悬浮视图没有台面、没有射灯（rig = null），所以用展台场景：此时阴影图里只有主晶体这一颗
+    run(`location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false; state.bg = "glass"; state.base = "none"; state.groupYaw = 0.8;`);
+    const f = frame(``);
+    run(`state.groupYaw = 0;`);
+    const sh = f.filter(d => d.off && d.kind === "shadow");
+    const s = run(`scContact(glLastProject, sceneList(state.bg)).s`);
+    check("阴影图里主晶体的变换与主通道一致：不随整组偏转角 groupYaw 转、位移只有台面系偏移", sh.length === 1 && same(sh[0].uRot, [1, 0, 0, 0, 1, 0, 0, 0, 1]) && same(sh[0].uShift, [0, 0, -s], 1e-6), JSON.stringify(sh.map(d => ({ rot: d.uRot, shift: d.uShift }))));
+    run(ENTER);
+  }
+  {
+    const r = J(`(() => {
+      state.bg = "white"; state.base = "matrix"; state.backboard = true; state.groupYaw = 0;
+      const pr = makeProject({ vw: 800, vh: 600, cx: 400, cy: 300, scale: state.zoom, pan: [0, 0], dpr: 1 });
+      const insts = sceneList(state.bg), rig = scRigFor(pr, insts), lvp = rig.lvp;
+      const ndc = (q) => [0, 1, 2, 3].map(row => lvp[row] * q[0] + lvp[4 + row] * q[1] + lvp[8 + row] * q[2] + lvp[12 + row]);
+      const inside = (q) => { const v = ndc(q); return Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2])) <= 1; };
+      const aim = [rig.T[0] + rig.Taim[0], rig.T[1] + rig.Taim[1], rig.T[2] + rig.Taim[2]];
+      const d = rig.Lw[0], P = rig.P;
+      const near = ndc([aim[0] + d[0] * 5, aim[1] + d[1] * 5, aim[2] + d[2] * 5])[2], far = ndc(aim)[2];
+      let cast = 0, castOut = 0, land = 0, landOut = 0;
+      for (const it of insts) for (const p of it.geo.P) {
+        const v = scInstPoint(it, p);
+        cast++; if (!inside(v)) castOut++;
+        // 影子不被截断：这个顶点投到台面（及基岩丘顶、背板正面）上的落点必须落在光框内。
+        // 旧版光框只框遮挡体：低灯位下影子一伸出光框就被"范围外恒受光"截平，只剩半截
+        for (const zr of (state.base === "matrix" ? [rig.s, rig.s + SC_MOUND.H] : [rig.s])) {
+          if (v[2] <= zr) continue;
+          const q = [v[0] - d[0] * (v[2] - zr) / d[2], v[1] - d[1] * (v[2] - zr) / d[2], zr];
+          if (Math.abs(q[0]) > P.W || Math.abs(q[1]) > P.Dp || (zr > rig.s && Math.hypot(q[0], q[1]) > SC_MOUND.R)) continue;   // 那里没有受影面
+          land++; if (!inside(q)) landOut++;
+        }
+        if (d[1] < -1e-3) {                       // 灯在前方：背板正面接影子
+          const t = (P.Dp - v[1]) / -d[1], z = v[2] - t * d[2];
+          if (t > 0 && z - rig.s >= 0 && z - rig.s <= P.BH) { land++; if (!inside([v[0] - t * d[0], P.Dp, z])) landOut++; }
+        }
+      }
+      return { has: !!lvp, near, far, cast, castOut, land, landOut, aim: rig.Taim[2] / rig.h, bias: rig.bias, soft: rig.soft, h: rig.h };
+    })()`);
+    check("阴影图的光空间矩阵：朝灯更近的点深度更小；全部遮挡顶点与它们的影子落点都在光框内；瞄准点 = 标本 35% 高；偏移/半影 > 0",
+      r.has && r.near < r.far - 1e-6 && r.cast >= 8 && r.castOut === 0 && r.land >= 8 && r.landOut === 0
+      && Math.abs(r.aim - 0.35) < 1e-9 && r.bias > 0 && r.soft > 0 && r.h > 0, JSON.stringify(r));
+  }
+  {
+    const r = J(`(() => {
+      state.base = "none"; state.backboard = false;
+      const insts = sceneList(state.bg), rig = scRigFor(glLastProject, insts);
+      const dist = rig.Lp.map(p => Math.hypot(p[0] - rig.Taim[0], p[1] - rig.Taim[1], p[2] - rig.Taim[2]));
+      // 背板立着：在标本后方（w.y > 0.05）的灯不能越过板面（否则 60cm 高的板把 30cm 高的灯整块挡住）
+      state.backboard = true;
+      const rb = scRigFor(glLastProject, insts);
+      const behind = rb.Lp.map((p, i) => ({ y: p[1], lim: rb.P.Dp * 0.92, rear: rb.Lw[i][1] > 0.05 }));
+      const rear = behind.filter(b => b.rear);
+      state.backboard = false;
+      return { n: rig.Lp.length, dist, want: rig.P.lampDist, above: rig.Lp.every(p => p[2] > rig.Taim[2]), ao: rig.aoPts.length, insts: insts.length,
+               aoOk: rig.aoPts.every(a => a[2] === 0 && a[3] > 0), pv: rig.lampPv.length, av: rig.lampAv.length, rear, front: behind.filter(b => !b.rear).length };
+    })()`);
+    check("射灯位置：三盏都在台面以上、到瞄准点的距离 = 灯距滑杆（cm → 世界）；每颗晶体一个接触暗化点；背板立着时后方的灯不越过板面", r.n === 3 && r.dist.every(x => Math.abs(x - r.want) < 1e-9) && r.above && r.ao === r.insts && r.aoOk && r.pv === 3 && r.av === 3
+      && r.rear.length >= 1 && r.rear.every(b => b.y <= b.lim + 1e-9), JSON.stringify(r));
+  }
+  {
+    const looks = run(`PED_LOOKS`);
+    const msg = [];
+    let ok = true;
+    for (const bg of ["wood", "white", "glass"]) {
+      const f = frame(`state.bg = "${bg}";`);
+      const L = looks[bg];
+      const t = f.find(d => !d.off && d.kind === "scene" && d.uMat === L.mat);
+      msg.push(bg + "=" + (t ? t.uShadowK + "/" + t.uReflK : "无台面绘制") + "（应 " + L.shadow + "/" + L.refl + "）");
+      if (!t || Math.abs(t.uShadowK - L.shadow) > 1e-6 || Math.abs(t.uReflK - L.refl) > 1e-6) ok = false;
+    }
+    check("展台三材质：画台面时 uShadowK / uReflK = 该材质的影深/倒影强度（两个开关都开）", ok, msg.join("  "));
+  }
+  {
+    const on = frame(`state.bg = "glass"; state.base = "matrix";`);
+    const rock = on.find(d => d.off && d.kind === "scene");
+    const crystals = on.filter(d => d.off && d.kind === "crystal").length;
+    const off = frame(`state.museRefl = false;`);
+    run(`state.museRefl = true;`);
+    const tOn = on.find(d => !d.off && d.kind === "scene" && d.uMat === 3), tOff = off.find(d => !d.off && d.kind === "scene" && d.uMat === 3);
+    check("倒影预通道真的执行：玻璃台 + 基岩时，离屏目标上有镜像的基岩（射灯材质、不接阴影不映倒影）与晶体；关倒影后没有", !!rock && rock.uMat === 5 && rock.uReflK === 0 && rock.uShadowK === 0 && crystals >= 1
+      && !off.some(d => d.off && d.kind !== "shadow") && !!tOn && !!tOff && tOn.uReflK > 0 && tOff.uReflK === 0, (() => { const on = frame(``); return "镜像：基岩=" + JSON.stringify(on.filter(d => d.off && d.kind === "scene").map(d => ({ mat: d.uMat, refl: d.uReflK, shadow: d.uShadowK }))) + " 晶体绘制=" + on.filter(d => d.off && d.kind === "crystal").length; })());
+  }
+  {
+    const no = frame(`state.base = "none"; state.backboard = false;`).find(d => !d.off && d.kind === "scene" && d.uMat === 3);
+    const yes = frame(`state.backboard = true;`).find(d => !d.off && d.kind === "scene" && d.uMat === 3);
+    run(`state.backboard = false;`);
+    check("背板开/关：台面这次绘制的顶点数变多（背板网格接在底板后面）", !!no && !!yes && yes.n > no.n, `无背板=${no && no.n} 有背板=${yes && yes.n}`);
+  }
+  {
+    const P = run(`SC_PRE`);
+    check("展台场景必须水平（预倾阵 = 单位阵；光位/阴影框/背板都按模型系 z 朝上算）", P.length === 3 && P.every((row, i) => row.length === 3 && row.every((x, j) => Math.abs(x - (i === j ? 1 : 0)) < 1e-12)), JSON.stringify(run(`SC_PRE`)));
+  }
+
+  // ── ① 纯函数：近平面裁剪器 ──
+  {
+    const r = J(`(() => {
+      const S = SC_STRIDE, I = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+      const v = (p) => [p[0], p[1], p[2], 0, 1, 0, 0.25, 0.75];
+      const tri = (a, b, c) => new Float32Array([...v(a), ...v(b), ...v(c)]);
+      const area2 = (m, t) => { const o = t * 3 * S; return (m[o + S] - m[o]) * (m[o + 2 * S + 1] - m[o + 1]) - (m[o + 2 * S] - m[o]) * (m[o + S + 1] - m[o + 1]); };
+      const src = tri([0, 0, GL_DIST - 0.2], [0.5, 0, 5], [0, 0.5, 5]);     // 顶点 0 的视深度 0.2 < SC_NEAR
+      const out = { front: scClipNear(tri([0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]), I, [0, 0, 0], SC_NEAR) === null };
+      const rb = scClipNear(tri([0, 0, 10], [0.5, 0, 10], [0, 0.5, 10]), I, [0, 0, 0], SC_NEAR);
+      out.back = !!rb && rb.count === 0;
+      const rc = scClipNear(src, I, [0, 0, 0], SC_NEAR);
+      out.count = rc.count;
+      let minz = 1e9;
+      out.badAttr = 0; out.badWind = 0;
+      for (let i = 0; i < rc.count; i++) {
+        const o = i * S;
+        minz = Math.min(minz, GL_DIST - rc.data[o + 2]);
+        if (Math.abs(rc.data[o + 3]) > 1e-6 || Math.abs(rc.data[o + 4] - 1) > 1e-6 || Math.abs(rc.data[o + 6] - 0.25) > 1e-6 || Math.abs(rc.data[o + 7] - 0.75) > 1e-6) out.badAttr++;
+      }
+      for (let t = 0; t < rc.count / 3; t++) if (!(area2(rc.data, t) > 1e-12)) out.badWind++;
+      out.minz = minz; out.srcCCW = area2(src, 0) > 0;
+      // 相机绕 x 转了 0.5rad、带位移：顶点 (0,3,6.2) 按视深度其实在近平面之后（−0.48），
+      // 若把"视位置 z"取成矩阵的列而不是第 3 行（旧 bug），会判成前方 → 整个三角形原样放行，台面被挖出黑色楔形
+      const c = Math.cos(0.5), s = Math.sin(0.5), Rx = [[1, 0, 0], [0, c, -s], [0, s, c]], SH = [0.3, -0.2, 0.6];
+      const dep = (p) => GL_DIST - (Rx[2][0] * p[0] + Rx[2][1] * p[1] + Rx[2][2] * p[2] + SH[2]);
+      const rot = tri([0, 3, 6.2], [0.5, 0, 5], [0, 0.5, 5]);
+      const rr = scClipNear(rot, Rx, SH, SC_NEAR);
+      let rmin = 1e9, rbad = 0;
+      for (let i = 0; i < rr.count; i++) { const o = i * S, z = dep([rr.data[o], rr.data[o + 1], rr.data[o + 2]]); rmin = Math.min(rmin, z); if (!(z >= SC_NEAR - 1e-4)) rbad++; }
+      out.rot = { d0: dep([0, 3, 6.2]), count: rr.count, min: rmin, bad: rbad };
+      // 大网格：3000 个全部跨近平面的三角形 → 6000 顶点，一个都不能丢（TypedArray 越界写入被静默吞掉）
+      const n = 3000, big = new Float32Array(n * S);
+      for (let t = 0; t < n / 3; t++) {
+        const x = t * 0.01;
+        big.set(v([x, 0, GL_DIST - 0.1]), t * 3 * S); big.set(v([x + 0.004, 0, 5]), (t * 3 + 1) * S); big.set(v([x, 0.004, 5]), (t * 3 + 2) * S);
+      }
+      const rg = scClipNear(big, I, [0, 0, 0], SC_NEAR);
+      let gbad = 0;
+      for (let i = 0; i < rg.data.length; i++) if (typeof rg.data[i] !== "number" || !isFinite(rg.data[i])) gbad++;
+      out.big = { count: rg.count, len: rg.data.length, bad: gbad };
+      return out;
+    })()`);
+    check("近平面裁剪器：全在前方不裁 / 全在后方丢弃 / 跨面切成 4 顶点，绕序、属性插值、深度下限都对；相机转动下判前后不取错矩阵；大网格不越界", r.front && r.back && r.srcCCW && r.count === 6 && r.badAttr === 0 && r.badWind === 0
+      && Math.abs(r.minz - 0.42) < 1e-5 && r.rot.count === 6 && r.rot.bad === 0 && Math.abs(r.rot.min - 0.42) < 1e-4 && r.rot.d0 < 0.4
+      && r.big.count === 6000 && r.big.len === 6000 * 8 && r.big.bad === 0, JSON.stringify(r));
+  }
+  {
+    const r = J(`(() => {
+      const P = pedParams(), S = SC_STRIDE;
+      const m = scPedestalMesh(false, P), b = scPedestalMesh(true, P);
+      const audit = (arr, from, to, box) => {    // 只查 [from, to) 里的三角形；box = [x0,x1,y0,y1,z0,z1]
+        const inside = (p) => p[0] >= box[0] - 1e-6 && p[0] <= box[1] + 1e-6 && p[1] >= box[2] - 1e-6 && p[1] <= box[3] + 1e-6 && p[2] >= box[4] - 1e-6 && p[2] <= box[5] + 1e-6;
+        let bad = 0, tris = 0;
+        for (let o = from; o + 3 * S <= Math.min(to, arr.length); o += 3 * S, tris++) {
+          const g = (k, c) => arr[o + k * S + c];
+          const a = [g(0, 0), g(0, 1), g(0, 2)], n = [g(0, 3), g(0, 4), g(0, 5)];
+          const e1 = [g(1, 0) - a[0], g(1, 1) - a[1], g(1, 2) - a[2]], e2 = [g(2, 0) - a[0], g(2, 1) - a[1], g(2, 2) - a[2]];
+          const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+          const c = [(a[0] + g(1, 0) + g(2, 0)) / 3, (a[1] + g(1, 1) + g(2, 1)) / 3, (a[2] + g(1, 2) + g(2, 2)) / 3];
+          const eps = 1e-4;
+          const ok = cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] > 1e-12                                   // 绕序与法线同向
+            && inside([c[0] - n[0] * eps, c[1] - n[1] * eps, c[2] - n[2] * eps]) && !inside([c[0] + n[0] * eps, c[1] + n[1] * eps, c[2] + n[2] * eps]);   // 法线指向盒外
+          if (!ok || Math.abs(Math.hypot(...n) - 1) > 1e-6 || g(1, 3) !== n[0] || g(1, 4) !== n[1] || g(1, 5) !== n[2] || g(2, 3) !== n[0]) bad++;
+        }
+        return { bad, tris };
+      };
+      let minY = 1e9;
+      for (let o = m.length; o < b.length; o += S) minY = Math.min(minY, b[o + 1]);
+      return { m: audit(m, 0, m.length, [-P.W, P.W, -P.Dp, P.Dp, -P.TH, 0]), b1: audit(b, 0, m.length, [-P.W, P.W, -P.Dp, P.Dp, -P.TH, 0]),
+               b2: audit(b, m.length, b.length, [-P.W, P.W, P.Dp, P.Dp + 2 * P.BT, 0, P.BH]), nM: m.length / S, nB: b.length / S, minY, Dp: P.Dp };
+    })()`);
+    check("展台/背板网格：标准长方体，六面外法线、从外看逆时针（背面剔除不破面）；背板立在台面后缘", r.m.bad === 0 && r.m.tris === 12 && r.b1.bad === 0 && r.b2.bad === 0 && r.b2.tris === 12
+      && r.nM === 36 && r.nB === 72 && r.minY >= r.Dp - 1e-5, JSON.stringify(r));     // 网格是 Float32：容差放到 1e-5
+  }
+  {
+    const r = J(`(() => {
+      const arr = scLampMesh(), S = SC_STRIDE;
+      let bad = 0, tris = 0, badList = [];
+      for (let o = 0; o + 3 * S <= arr.length; o += 3 * S, tris++) {
+        const g = (k, c) => arr[o + k * S + c];
+        const n = [g(0, 3), g(0, 4), g(0, 5)];
+        const e1 = [g(1, 0) - g(0, 0), g(1, 1) - g(0, 1), g(1, 2) - g(0, 2)], e2 = [g(2, 0) - g(0, 0), g(2, 1) - g(0, 1), g(2, 2) - g(0, 2)];
+        const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const L = Math.hypot(...cr), nl = Math.hypot(...n);
+        if (!(L > 1e-12 && (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2]) / (L * nl) > 0.5)) { bad++; if (badList.length < 4) badList.push(tris); }
+      }
+      return { bad, tris, badList };
+    })()`);
+    {
+    const r = J(`(() => {
+      const S = SC_STRIDE, m = scMatrixMesh(true), f = scMatrixMesh(false);
+      let bad = 0, tris = 0, low = 0, worstUp = 1;
+      for (let o = 0; o + 3 * S <= m.length; o += 3 * S, tris++) {
+        const g = (k, c) => m[o + k * S + c];
+        const a = [g(0, 0), g(0, 1), g(0, 2)], b = [g(1, 0), g(1, 1), g(1, 2)], c = [g(2, 0), g(2, 1), g(2, 2)];
+        const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        const n0 = [g(0, 3), g(0, 4), g(0, 5)], n1 = [g(1, 3), g(1, 4), g(1, 5)], n2 = [g(2, 3), g(2, 4), g(2, 5)];
+        // 每个三角形：几何法线与三个顶点的平滑法线都同向（绕序与法线一致——环带曾写成顺时针，法线全体朝下）
+        if (!(cr[0] * n0[0] + cr[1] * n0[1] + cr[2] * n0[2] > 0 && cr[0] * n1[0] + cr[1] * n1[1] + cr[2] * n1[2] > 0 && cr[0] * n2[0] + cr[1] * n2[1] + cr[2] * n2[2] > 0)) bad++;
+        for (const [p, n] of [[a, n0], [b, n1], [c, n2]]) {
+          worstUp = Math.min(worstUp, n[2]);
+          if (p[2] < scMoundLow(Math.hypot(p[0], p[1])) - 1e-6) low++;       // 晶体落座靠这个下限：丘面不能低于它
+        }
+      }
+      let rimBad = 0;                                                          // 垂边（完整版才有）：法线水平朝外
+      for (let o = m.length; o < f.length; o += S) { if (f[o] * f[o + 3] + f[o + 1] * f[o + 4] <= 0 || Math.abs(f[o + 5]) > 1e-4) rimBad++; }
+      return { bad, tris, low, lowN: m.length / S, worstUp, rimBad, rimN: (f.length - m.length) / S };
+    })()`);
+    check("基岩网格：平滑法线朝上、每个三角形绕序与法线一致；每点高度 ≥ 落座下限 scMoundLow；垂边法线朝外", r.bad === 0 && r.tris >= 2000 && r.low === 0 && r.worstUp > 0.05 && r.rimBad === 0 && r.rimN === 96 * 6, JSON.stringify(r));
+  }
+  check("灯具网格：每个三角形的绕序与法线同向，法线与几何法线夹角 < 60°（后盖圆盘、遮光罩侧面都一致）", r.bad === 0 && r.tris >= 150, JSON.stringify(r));
+  }
+
+  // ── ③ 舞台底色、布局、导出、失败横幅 ──
+  {
+    const r = J(`(() => {
+      const dark = {}, cls = {};
+      for (const bg of ["wood", "white", "glass", "black"]) { state.bg = bg; state.base = "none"; draw(); dark[bg] = stageDark(); cls[bg] = [...document.body.classList._s].filter(x => x === "darkbg" || x === "lightbg").join(); }
+      state.museum = null; state.bg = "paper"; draw();
+      const paper = { dark: stageDark(), cls: [...document.body.classList._s].filter(x => x === "darkbg" || x === "lightbg").join() };
+      ${ENTER}
+      return { dark, cls, paper };
+    })()`);
+    check("舞台底色按实际底色判：展台三场景（黑底房间）与全黑悬浮 = 深（浅字），纸面 = 浅（深字）", ["wood", "white", "glass", "black"].every(bg => r.dark[bg] === true && r.cls[bg] === "darkbg")
+      && r.paper.dark === false && r.paper.cls === "lightbg", JSON.stringify(r));
+  }
+  {
+    run(`document.getElementById("museum").offsetWidth = 352;`);
+    const wide = run(`stageShiftX()`);
+    const saved = run(`String(matchMedia)`);
+    run(`matchMedia = (q) => ({ matches: true, media: q });`);
+    const narrow = run(`stageShiftX()`);
+    run(`matchMedia = ${saved}; document.getElementById("museum").offsetWidth = 0;`);
+    run(`state.museum = null;`);
+    const studio = run(`stageShiftX()`);
+    run(ENTER);
+    check("矿物页主体居中：投影中心右移半个信息栏宽（宽屏 352px → +176），窄屏（抽屉）不偏移，造型台不偏移", wide === 176 && narrow === 0 && studio === 0, `宽屏=${wide} 窄屏=${narrow} 造型台=${studio}`);
+  }
+  check("展柜栏六个晶形按钮不挤成零宽（flex:0 0 auto + 不换行）", /#museum \.btns \.btn\{flex:0 0 auto;white-space:nowrap\}/.test(html));
+  check("导出背景有白色、没有已退役的实验台", /data-bg="white"/.test(html) && !/data-bg="bench"/.test(html));
+  {
+    let r = null, err = "";
+    const ce = console.error;                 // sceneFail 会 console.error——这条断言故意触发它，别把输出刷乱
+    console.error = () => {};
+    try {
+      r = J(`(() => {
+        scFailEl = null; scFailMsg = null;
+        const n0 = document.body.children.length;
+        sceneFail("测试"); sceneFail("测试");
+        const kids = document.body.children.slice(n0);
+        const out = { msg: scFailMsg, added: kids.length, id: kids.length ? kids[0].id : "", text: kids.length ? kids[0].textContent : "" };
+        document.body.children.length = n0; scFailEl = null; scFailMsg = null;
+        return out;
+      })()`);
+    } catch (e) { err = String(e && e.message || e); } finally { console.error = ce; }
+    check("场景程序挂掉时挂横幅（只挂一次）并记进诊断", !!r && !err && r.msg === "测试" && r.added === 1 && r.id === "scfail" && r.text.indexOf("展台渲染不可用") === 0, err || JSON.stringify(r));
+  }
+  run(`location.hash = "#/studio"; applyRoute();`);     // 收尾：回造型台
+}
 
 console.log(out.join("\n"));
 console.log("\n规模：矿物", run(`DATA.minerals.length`), "种；外形", report.length, "种；变体总数",

@@ -314,9 +314,13 @@
   #museum .mrig{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 12px;display:flex;flex-direction:column;gap:8px}
   #museum .mrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   #museum .mlab{font-size:11.5px;opacity:.62;flex:0 0 34px}
+  /* .btn 自带 flex:1（_basis 0）：在换行容器里每个按钮的假想宽度都是 0，于是六个晶形按钮
+     全挤在同一行、各自缩到最小内容宽（一个汉字）——竖排单字。这里按内容宽排、放不下就换行。 */
   #museum .btns{display:flex;gap:6px;flex-wrap:wrap}
+  #museum .btns .btn{flex:0 0 auto;white-space:nowrap}
   #museum .srow{display:flex;align-items:center;gap:8px;font-size:12px}
   #museum .srow .val{font-weight:600}
+  #msBox{border-top:1px dashed var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
   #museum .mlist{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px}
   #museum .mitem{
     all:unset;cursor:pointer;padding:8px 10px;border-radius:8px;border:1px solid var(--line);
@@ -547,6 +551,17 @@
           <label class="ck"><input type="checkbox" id="mrLamp1"> 轮廓灯</label>
           <label class="ck"><input type="checkbox" id="mrLamp2"> 补灯</label>
         </div>
+        <!-- 打灯：灯位滑杆读写的是**世界系**灯位（灯在展台周围的方位/高度），与相机在哪无关 -->
+        <div id="msBox">
+          <div class="mrow"><span class="mlab">灯位</span><span class="btns" id="msLamp"></span></div>
+          <div class="srow"><span>方位角 <b id="msAzVal" class="val"></b></span><input type="range" id="msAz" min="-180" max="180" step="1"></div>
+          <div class="srow"><span>高度角 <b id="msElVal" class="val"></b></span><input type="range" id="msEl" min="8" max="88" step="1"></div>
+          <div class="srow"><span>灯距 <b id="msDistVal" class="val"></b></span><input type="range" id="msDist" min="30" max="150" step="5"></div>
+          <div class="mrow">
+            <label class="ck"><input type="checkbox" id="msShadow"> 投影 Shadow</label>
+            <label class="ck"><input type="checkbox" id="msRefl"> 台面倒影 Reflection</label>
+          </div>
+        </div>
         <div class="srow"><span>台面尺寸 <b id="mrPedVal" class="val"></b></span><input type="range" id="mrPedSize" min="50" max="200" step="5"></div>
         <div id="twinDemoBox" style="display:none">
           <div class="mrow"><span class="mlab">双晶</span><span class="btns" id="twinStepBtns"></span></div>
@@ -707,7 +722,7 @@
         <div class="row" id="expBg">
           <button class="btn on" data-bg="void">空白</button>
           <button class="btn" data-bg="wood">木质桌面</button>
-          <button class="btn" data-bg="bench">白色工作台</button>
+          <button class="btn" data-bg="white">白色工作台</button>
           <button class="btn" data-bg="lab">实验室</button>
           <button class="btn" data-bg="nature">自然界</button>
           <button class="btn" data-bg="cabinet">藏品柜</button>
@@ -797,6 +812,9 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 /* ============ 状态 ============ */
 const Q_VIEW = qNorm(qMul(qAxis(0, 1, 0, 0.52), qAxis(1, 0, 0, -Math.PI / 2 + 0.16)));
+/* 矿物页默认视角：俯角 9°→23°、偏航 30°→23°。造型台的 9° 是给"看晶面"的（台面近乎侧视，
+   展台成了一条平面带、厚度看不见）；展柜里看标本是略俯视，台面才铺得开、光池/倒影才看得见。 */
+const Q_MUSEUM = qNorm(qMul(qAxis(0, 1, 0, 0.40), qAxis(1, 0, 0, -Math.PI / 2 + 0.40)));
 const Q_AXES = qNorm(qAxis(1, 0, 0, -Math.PI / 2));
 const TINTS = [[0.55, 0.74, 0.97], [0.97, 0.62, 0.82], [0.55, 0.92, 0.76], [0.97, 0.84, 0.55]];
 /* 光泽＝表面对光的反射特性，与"能不能看穿"是两件独立的事：
@@ -1223,6 +1241,61 @@ function applySceneLights(id) {
   // 归一化的分母必须跟着换：否则换场景后"单灯 lam=1"这条不变式就断了，整体曝光会漂
   LIGHT_SUM = LIGHTS.reduce((a, L) => a + L.inten, 0);
   LIGHT_SPEC_SUM = LIGHTS.reduce((a, L) => a + L.inten * L.spec, 0);
+  if (MW) museRigReset();
+}
+
+/* ══════════ 展馆灯光（矿物页）══════════
+   造型台的灯长在相机上（视空间方向）：转晶体时高光在晶面上扫，是"看几何"的灯。
+   矿物页的灯长在房间里（世界系）：转台转的是标本 + 展台，灯不动——晶面转进光里变亮、
+   转出去变暗，光池 / 投影 / 倒影固定在展台上，这才是"展柜打灯"。
+   世界系 = 进页那一刻的展台系。两套语义并存，接口只有一个：
+   **LIGHTS[i].dir 永远是视空间方向**（晶体着色器、2D 打光、灯模都只读它）；
+   矿物页每帧开头 museLightsView() 把世界系灯位 MW.dirs 旋转进视空间写回 LIGHTS。 */
+let MW = null;   // { r0: 进页视角（模型→视）, dirs: [6] 世界系灯向, user: [3] 滑杆调过的灯 }
+const mT = (M) => [[M[0][0], M[1][0], M[2][0]], [M[0][1], M[1][1], M[2][1]], [M[0][2], M[1][2], M[2][2]]];   // 旋转阵的逆 = 转置
+/* 灯位球坐标（台面系）：az=0° 在正前方（进页时相机那一侧）、+90° 在右；el = 离台面的高度角 */
+function museWorldDir(azDeg, elDeg) {
+  const a = azDeg * Math.PI / 180, e = elDeg * Math.PI / 180, c = Math.cos(e);
+  return [c * Math.sin(a), -c * Math.cos(a), Math.sin(e)];
+}
+function museDirAngles(d) {
+  return { az: Math.round(Math.atan2(d[0], -d[1]) * 180 / Math.PI),
+           el: Math.round(Math.asin(Math.max(-1, Math.min(1, d[2]))) * 180 / Math.PI) };
+}
+/* 灯组换过之后（applySceneLights 末尾）：把灯组给的视空间方向搬进世界系——以进页视角 r0 为准，
+   于是"主光在左上前方"是相对**刚进页时的画面**说的，之后灯就钉在展台上了。
+   滑杆手调过的灯保持世界位置不被动（换灯组只换色温与配光，不动你摆好的灯）。 */
+/* 矿物页的默认布光（造型台机位下的视空间方位/高度，°）：经典三点布光。
+   主灯偏左 48°——旧版主灯几乎正对相机（偏左仅 21°），影子落在晶体正后方、被晶体自己挡住，
+   投影开着也看不见；轮廓灯从右后勾边（145°：再偏侧就落到画面右缘之外，用户永远看不到灯模），
+   补光在相机轴附近低位补前脸。灯组（标准/展示灯）只管色温与配比。 */
+const MUSE_VIEW_LAMPS = [[-48, 40], [145, 26], [10, -4]];
+function museRigReset() {
+  if (!MW) return;
+  const r0T = mT(MW.r0);
+  for (let i = 0; i < LIGHTS.length; i++) {
+    if (i < 3) {
+      if (MW.user[i]) continue;
+      const a = MUSE_VIEW_LAMPS[i][0] * Math.PI / 180, e = MUSE_VIEW_LAMPS[i][1] * Math.PI / 180;
+      MW.dirs[i] = mv(r0T, [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]);
+      continue;
+    }
+    MW.dirs[i] = mv(r0T, LIGHTS[i].dir);
+  }
+}
+function museLightsView() {
+  if (!MW) return;
+  const R = qToMat(state.quat);
+  for (let i = 0; i < LIGHTS.length; i++) LIGHTS[i].dir = mv(R, MW.dirs[i]);
+  ENV_LIGHTS[0].dir = LIGHTS[0].dir.slice();
+  LIGHT_V = LIGHTS[0].dir.slice();
+}
+/* 矿物页灯位滑杆：直接写世界系（滑杆读数 = 灯在展台周围的方位/高度，与相机在哪无关） */
+function museSetLamp(i, az, el) {
+  if (!MW) return;
+  MW.dirs[i] = museWorldDir(az, el);
+  MW.user[i] = true;
+  draw();
 }
 
 const state = {
@@ -1255,6 +1328,10 @@ const state = {
   lampOn: [true, true, true],   // 三盏可控灯：主光/轮廓光/补光（关=置零强度+不画模型）
   lampKeep: [0, 0, 0],          // 关灯前的强度存档
   pedScale: 1,
+  lampDistCM: 70,      // 矿物页：射灯到标本的直线距离（cm）——越近光池越小、影子越硬
+  museLampSel: 0,      // 矿物页「灯位」滑杆当前调哪盏灯：0 主灯 / 1 轮廓灯 / 2 补灯
+  museShadow: true,    // 矿物页：主灯把标本的影子投在台面 / 背板 / 基岩上
+  museRefl: true,      // 矿物页：台面顶映出标本的倒影（玻璃最强、木台缎面、白台若有若无）
   twinStep: null,      // 双晶演示步骤（null=关闭，0-3=四步）         // 台面尺寸倍率（0.5–2；0.5m×1m 基准）
   turntable: false,    // 标本页转台：慢速自转展示，用户一拖即停（展柜感）
   locRig: null,        // 标本页灯组选择（null=随场景标准 / "showcase"=展示灯）
@@ -2024,11 +2101,7 @@ void main() {
   vec3 w = uRot * (aPos * uScale) + uShift;
   vPos = w; vNrm = uRot * aNrm; vCol = aCol;
   vFront = step(0.0, dot(vNrm, vec3(0.0, 0.0, uDist) - w));
-  float z = max(uDist - w.z, 0.4);
-  // xy 已经是「屏幕坐标换算成的 NDC」，所以 clip.w 必须是 1.0。
-  // 写成 z 是致命 bug：GPU 会把 xy 再除以 z（≈6–8），晶体整体缩成 1/7 并往中心吸，
-  // 而 2D 棱线用的是同一套投影却不除——于是「棱线整片飘在晶体外面」，
-  // 且随旋转呼吸（每个顶点的 z 都在变）。深度另用 z_ndc 走深度缓冲，与 w 无关。
+  float z = max(uDist - w.z, 0.4);       // 视深度（下限 0.4：w 不为负，GPU 裁 w<0 在 ANGLE/D3D 上不可靠）
   vec2 sp = screen(w);
   // 抗锯齿会在相邻面之间留下亚像素裂缝，透出背景就是一圈黑线。
   // 过去的做法是在 2D 层沿每条棱补一次同色描边——但那道描边用的是"棱中点"的着色，
@@ -2038,12 +2111,19 @@ void main() {
   vec2 sc = screen(uRot * aCen);
   vec2 d = sp - sc;
   float dl = length(d);
-  if (dl > 1e-5) sp += d / dl * vec2(2.0 / uVw, 2.0 / uVh) * 1.0;
+  vec2 ex = vec2(0.0);
+  if (dl > 1e-5) ex = d / dl * vec2(2.0 / uVw, 2.0 / uVh);
+  /* 顶点位置：clip = (NDC·z, z)，写成除法的等价仿射式（除完 w 的 xy 与深度和旧写法 w=1 时逐位相同，
+     但 vPos/vNrm 的插值是透视校正的）。两条纪律：
+     · w 不能是常数 1.0：那样 varying 按屏幕线性插值，面上近的一半与远的一半被当成等距，
+       逐像素的视线/高光位置整体偏向前缘；
+     · 也不能"只把 w 改成 z 而不乘 xyz"：那会把 xy 再除以 z（≈6–8），晶体整体缩成 1/7 并往中心吸，
+       而 2D 棱线用的是同一套投影却不除——「棱线整片飘在晶体外面」。 */
   gl_Position = vec4(
-    sp.x,
-    sp.y,
-    (2.0 * (z - uZn) / max(uZf - uZn, 1e-4)) - 1.0,
-    1.0);
+    (2.0 * uCx / uVw - 1.0 + ex.x) * z + 2.0 * uFoc * w.x / uVw,
+    (1.0 - 2.0 * uCy / uVh + ex.y) * z + 2.0 * uFoc * w.y / uVh,
+    ((2.0 * (z - uZn) / max(uZf - uZn, 1e-4)) - 1.0) * z,
+    z);
 }`;
 
 /* 片元着色器：shadeFace() 的逐像素版。数学逐条对应，只有两处不同：
@@ -2275,11 +2355,79 @@ function glDepthRange(project, list, extraPts) {
   return [Math.max(0.4, lo - 1.0), hi + 1.0];
 }
 
+/* ── 晶体程序的三个共用件（主通道 glRender 与预通道 scPrePass 的倒影图共用，保证两边逐字同源）──
+   ① 每帧一次的投影/深度/灯/环境 uniform；② 实例的顶点数据键（几何+配色+掩码）；
+   ③ 实例的刚体变换（R = 相机旋转，Ry = 自转，RyG = 整组旋转）。 */
+function glFrameUniforms(project, opts, zn, zf, lit) {
+  // R 是行主 3x3，GLSL mat3 要列主
+  gl.uniform1f(glUni.uFoc, 3.05 * opts.scale * Math.min(opts.vw, opts.vh) * 0.5);
+  gl.uniform1f(glUni.uDist, GL_DIST);
+  // 必须用 project.cx/cy（= opts.cx + pan），不能用 opts.cx/cy：
+  // 2D 的 project() 是 cx + w*k + pan，GL 少加一个 pan 就会整体错开，
+  // 表现为「右键/Shift 平移后，GL 填充不动、2D 棱线动」——棱线整片飘到晶体外面。
+  gl.uniform1f(glUni.uCx, project.cx); gl.uniform1f(glUni.uCy, project.cy);
+  gl.uniform1f(glUni.uVw, opts.vw);   gl.uniform1f(glUni.uVh, opts.vh);
+  gl.uniform1f(glUni.uZn, zn); gl.uniform1f(glUni.uZf, zf);
+  gl.uniform3fv(glUni.uLigDir, lit.dir);
+  gl.uniform3fv(glUni.uLigCol, lit.col);
+  gl.uniform3fv(glUni.uLigInt, lit.int);
+  const e = ENV_LIGHTS;
+  gl.uniform3fv(glUni.uEnvDir, new Float32Array([...e[0].dir, ...e[1].dir, ...e[2].dir]));
+  gl.uniform3fv(glUni.uEnvCol, new Float32Array([...e[0].col, ...e[1].col, ...e[2].col]));
+  gl.uniform3fv(glUni.uEnvPar, new Float32Array(
+    [e[0].sharp, e[0].inten, 0, e[1].sharp, e[1].inten, 0, e[2].sharp, e[2].inten, 0]));
+  gl.uniform1f(glUni.uExpo, EXPO);
+  gl.uniform1f(glUni.uKeyExpo, KEY_EXPO);
+  gl.uniform1f(glUni.uFillGain, FILL_GAIN);
+}
+function glInstData(it) {
+  const cm = it.main ? state.colorMode : (it.cm || "mineral");
+  const uni = it.main ? state.uniform : (it.uni === undefined ? null : it.uni);
+  const tw = it.main ? state.twinShow : "both";
+  // 顶点缓冲按「几何 + 配色 + 单形掩码」缓存：旋转/平移/缩放都只改 uniform，不重传
+  const bk = ((it.geo && it.geo.stamp) || 0) + "|" + cm + "|" + String(uni) + "|" + tw + "|" + (state.twinTint ? 1 : 0);
+  let data = GL_BUF_CACHE.get(bk);
+  if (!data) { data = glBuild(it.geo, cm, uni, tw); GL_BUF_CACHE.set(bk, data); }
+  return { bk, data };
+}
+function glInstXform(it, R) {
+  const ca = Math.cos(it.yaw || 0), sa = Math.sin(it.yaw || 0);
+  const Ry = [[ca, 0, sa], [0, 1, 0], [-sa, 0, ca]];
+  /* GL 侧必须与 2D 的 instXform/projOf 逐字对应。锁定整组的既有语义是
+   「主晶体为轴心不动，附加晶体绕它公转+自转」：
+     · 主晶体：2D 用 project 直接投影（无 groupYaw）→ GL uRot = R·Ry、uShift = 0；
+     · 附加晶体：2D 用 instXform（world = R·(RyG·(Ry·p·k + pos+drop))）→
+       GL uRot = R·RyG·Ry、uShift = R·RyG·(pos+drop)。
+   旧版 GL 漏了 RyG、且 pos 没过相机旋转——拖动附加晶体时 GL 填充与 2D 棱线分离
+   （桩查不出数学，只有真浏览器看得见）。 */
+  const cg = Math.cos(state.groupYaw || 0), sg = Math.sin(state.groupYaw || 0);
+  const RyG = [[cg, 0, sg], [0, 1, 0], [-sg, 0, cg]];
+  const Rt = it.main ? mm3(R, Ry) : mm3(mm3(R, RyG), Ry);
+  const dOff = it.dropOff || null;
+  const shift = dOff ? [it.pos[0] + dOff[0], it.pos[1] + dOff[1], it.pos[2] + dOff[2]] : (it.pos || [0, 0, 0]);
+  return { Ry, RyG, Rt, shift };
+}
+function glInstMaterial(it, M) {
+  const Mi = it.M || M;
+  gl.uniform1f(glUni.uAmb, Mi.amb); gl.uniform1f(glUni.uDiff, Mi.diff);
+  gl.uniform1f(glUni.uSpec, Mi.spec); gl.uniform1f(glUni.uShin, Mi.shin);
+  gl.uniform1f(glUni.uFres, Mi.fres || 0); gl.uniform1f(glUni.uIor, Mi.ior || 1.5);
+  gl.uniform1f(glUni.uEnvI, Mi.envI == null ? 0 : Mi.envI);
+  gl.uniform1f(glUni.uMetal, Mi.metal ? 1 : 0);
+  gl.uniform1f(glUni.uTintSpec, Mi.tintSpec ? 1 : 0);
+  gl.uniform1f(glUni.uTwoSided, it.geo.faces.some(f => f.clip === 1) ? 1 : 0);
+  gl.uniform1f(glUni.uAlpha, state.twinStep === 2 ? 0.45 : (Mi.alpha == null ? 1 : Mi.alpha));
+  gl.uniform1f(glUni.uDisp, Mi.disp == null ? 0 : Mi.disp);
+  gl.uniform1f(glUni.uAmbK, Mi.ambK == null ? 1 : Mi.ambK);
+  gl.uniform3fv(glUni.uAmbT, Mi.ambT || [1, 1, 1]);
+}
+
 /* 把场景里所有晶体画进 glc。返回 false 表示该走 2D 兜底。
    list 省略时只画主晶体（与单晶体时完全等价）。
    每个实例一次 drawArrays：同一块 VBO，先传这实例的顶点，再传它自己的
    uRot（相机 R × 自转 Ry）/uShift（世界位移）/uScale（缩放）与材质 uniform。
-   深度缓冲天然处理互相遮挡；半透明实例的顺序由 sceneList() 的远→近排序保证。 */
+   深度缓冲天然处理互相遮挡；半透明实例的顺序由 sceneList() 的远→近排序保证。
+   展台场景多两步预通道（阴影图 → 倒影图），都在清屏之后、台面之前。 */
 function glRender(project, M, opts, list) {
   if (!glInit()) return false;
   const insts = (list && list.length) ? list
@@ -2298,35 +2446,20 @@ function glRender(project, M, opts, list) {
   gl.clearColor(0, 0, 0, 0);
   gl.clearDepth(1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.useProgram(glProg);
-  // R 是行主 3x3，GLSL mat3 要列主
   const R = project.R;
-  gl.uniform1f(glUni.uFoc, 3.05 * opts.scale * Math.min(vw, vh) * 0.5);
-  gl.uniform1f(glUni.uDist, GL_DIST);
-  // 必须用 project.cx/cy（= opts.cx + pan），不能用 opts.cx/cy：
-  // 2D 的 project() 是 cx + w*k + pan，GL 少加一个 pan 就会整体错开，
-  // 表现为「右键/Shift 平移后，GL 填充不动、2D 棱线动」——棱线整片飘到晶体外面。
-  gl.uniform1f(glUni.uCx, project.cx); gl.uniform1f(glUni.uCy, project.cy);
-  gl.uniform1f(glUni.uVw, vw);   gl.uniform1f(glUni.uVh, vh);
   const sceneOn = scene3dActive(opts);               // 3D 台面：先画场景再画晶体，共享深度
-  const [zn, zf] = glDepthRange(project, insts, sceneOn ? scBoundsPts(project, insts) : null);
-  gl.uniform1f(glUni.uZn, zn); gl.uniform1f(glUni.uZf, zf);
-  const e = ENV_LIGHTS, g3 = LIGHTS;
+  const rig = sceneOn ? scRigFor(project, insts) : null;   // 展馆光位（展台 / 矿物页基岩）；其余 null
+  const [zn, zf] = glDepthRange(project, insts, sceneOn ? scBoundsPts(project, insts, rig) : null);
   // 灯的数量由 LIGHTS 决定（现在是 6 盏），三组 uniform 都用循环拼，别再写死下标
-  const litArr = (f) => { const out = []; for (const L of g3) out.push(...f(L)); return new Float32Array(out); };
-  const litDirA = litArr(L => L.dir), litColA = litArr(L => L.col), litIntA = litArr(L => [L.inten, L.spec, 0]);
-  gl.uniform3fv(glUni.uLigDir, litDirA);
-  gl.uniform3fv(glUni.uLigCol, litColA);
-  gl.uniform3fv(glUni.uLigInt, litIntA);
-  gl.uniform3fv(glUni.uEnvDir, new Float32Array([...e[0].dir, ...e[1].dir, ...e[2].dir]));
-  gl.uniform3fv(glUni.uEnvCol, new Float32Array([...e[0].col, ...e[1].col, ...e[2].col]));
-  gl.uniform3fv(glUni.uEnvPar, new Float32Array(
-    [e[0].sharp, e[0].inten, 0, e[1].sharp, e[1].inten, 0, e[2].sharp, e[2].inten, 0]));
-  gl.uniform1f(glUni.uExpo, EXPO);
-  gl.uniform1f(glUni.uKeyExpo, KEY_EXPO);
-  gl.uniform1f(glUni.uFillGain, FILL_GAIN);
-  if (sceneOn) glSceneDraw(project, opts, insts, zn, zf, { dir: litDirA, col: litColA, int: litIntA });
-  gl.useProgram(glProg);   // glSceneDraw 切到了场景程序：晶体循环前必须切回来，
+  const litArr = (f) => { const out = []; for (const L of LIGHTS) out.push(...f(L)); return new Float32Array(out); };
+  const lit = { dir: litArr(L => L.dir), col: litArr(L => L.col), int: litArr(L => [L.inten, L.spec, 0]) };
+  gl.useProgram(glProg);
+  glFrameUniforms(project, opts, zn, zf, lit);
+  if (sceneOn) {
+    if (rig) scPrePass(rig, project, opts, insts, zn, zf, lit, M);
+    glSceneDraw(project, opts, insts, zn, zf, lit, rig);
+  }
+  gl.useProgram(glProg);   // 预通道/场景绘制切到了别的程序：晶体循环前必须切回来，
                            // 否则晶体的 uniform 全部上传到错误程序上，画面上晶体直接消失
   const S = GL_STRIDE * 4;
   gl.bindBuffer(gl.ARRAY_BUFFER, glVBO);
@@ -2336,48 +2469,17 @@ function glRender(project, M, opts, list) {
   gl.enableVertexAttribArray(glAttr.aCen); gl.vertexAttribPointer(glAttr.aCen, 3, gl.FLOAT, false, S, 36);
   let drew = 0;
   for (const it of insts) {
-    const Mi = it.M || M;
-    const cm = it.main ? state.colorMode : (it.cm || "mineral");
-    const uni = it.main ? state.uniform : (it.uni === undefined ? null : it.uni);
-    const tw = it.main ? state.twinShow : "both";
-    // 顶点缓冲按「几何 + 配色 + 单形掩码」缓存：旋转/平移/缩放都只改 uniform，不重传
-    const bk = ((it.geo && it.geo.stamp) || 0) + "|" + cm + "|" + String(uni) + "|" + tw + "|" + (state.twinTint ? 1 : 0);
-    let data = GL_BUF_CACHE.get(bk);
-    if (!data) { data = glBuild(it.geo, cm, uni, tw); GL_BUF_CACHE.set(bk, data); }
+    const { bk, data } = glInstData(it);
     // 内容没变就整个跳过 bufferData：旋转/平移/缩放只改 uniform，一个字节都不该上传
     if (GL_UP_KEY !== bk) { gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); GL_UP_KEY = bk; }
     const n = data.length / GL_STRIDE;
     if (!n) continue;
-    const ca = Math.cos(it.yaw || 0), sa = Math.sin(it.yaw || 0);
-    const Ry = [[ca, 0, sa], [0, 1, 0], [-sa, 0, ca]];
-    /* GL 侧必须与 2D 的 instXform/projOf 逐字对应。锁定整组的既有语义是
-       「主晶体为轴心不动，附加晶体绕它公转+自转」：
-         · 主晶体：2D 用 project 直接投影（无 groupYaw）→ GL uRot = R·Ry、uShift = 0；
-         · 附加晶体：2D 用 instXform（world = R·(RyG·(Ry·p·k + pos+drop))）→
-           GL uRot = R·RyG·Ry、uShift = R·RyG·(pos+drop)。
-       旧版 GL 漏了 RyG、且 pos 没过相机旋转——拖动附加晶体时 GL 填充与 2D 棱线分离
-       （桩查不出数学，只有真浏览器看得见）。 */
-    const cg = Math.cos(state.groupYaw || 0), sg = Math.sin(state.groupYaw || 0);
-    const RyG = [[cg, 0, sg], [0, 1, 0], [-sg, 0, cg]];
-    const Rt = it.main ? mm3(R, Ry) : mm3(mm3(R, RyG), Ry);
-    const dOff = it.dropOff || null;
-    const shift = dOff ? [it.pos[0] + dOff[0], it.pos[1] + dOff[1], it.pos[2] + dOff[2]] : (it.pos || [0, 0, 0]);
-    gl.uniformMatrix3fv(glUni.uRot, false, new Float32Array(
-      [Rt[0][0], Rt[1][0], Rt[2][0], Rt[0][1], Rt[1][1], Rt[2][1], Rt[0][2], Rt[1][2], Rt[2][2]]));
+    const { Rt, RyG, shift } = glInstXform(it, R);
+    gl.uniformMatrix3fv(glUni.uRot, false, colMajorM(Rt));
     gl.uniform3fv(glUni.uShift, it.main ? new Float32Array(3) : new Float32Array(
       mv(mm3(R, RyG), shift)));
     gl.uniform1f(glUni.uScale, it.scale == null ? 1 : it.scale);
-    gl.uniform1f(glUni.uAmb, Mi.amb); gl.uniform1f(glUni.uDiff, Mi.diff);
-    gl.uniform1f(glUni.uSpec, Mi.spec); gl.uniform1f(glUni.uShin, Mi.shin);
-    gl.uniform1f(glUni.uFres, Mi.fres || 0); gl.uniform1f(glUni.uIor, Mi.ior || 1.5);
-    gl.uniform1f(glUni.uEnvI, Mi.envI == null ? 0 : Mi.envI);
-    gl.uniform1f(glUni.uMetal, Mi.metal ? 1 : 0);
-    gl.uniform1f(glUni.uTintSpec, Mi.tintSpec ? 1 : 0);
-    gl.uniform1f(glUni.uTwoSided, it.geo.faces.some(f => f.clip === 1) ? 1 : 0);
-    gl.uniform1f(glUni.uAlpha, state.twinStep === 2 ? 0.45 : (Mi.alpha == null ? 1 : Mi.alpha));
-    gl.uniform1f(glUni.uDisp, Mi.disp == null ? 0 : Mi.disp);
-    gl.uniform1f(glUni.uAmbK, Mi.ambK == null ? 1 : Mi.ambK);
-    gl.uniform3fv(glUni.uAmbT, Mi.ambT || [1, 1, 1]);
+    glInstMaterial(it, M);
     gl.drawArrays(gl.TRIANGLES, 0, n);
     drew += n;
   }
@@ -2413,6 +2515,10 @@ function cwDiag() {
     if (u) { const b = new Float32Array(1); gl.getUniform(glProg, u, b); out.uniforms[k] = b[0]; }
   }
   out.canReadBackGL = !!(gl && glc && glc.width > 1);
+  out.scene = { fail: scFailMsg, program: !!scProg, shadowPass: !!scShProg,
+                targets: scFBOK && !!scShadowFBO && !!scReflFBO, reflSize: scReflKey,
+                worldLights: MW ? MW.dirs.slice(0, 3).map(d => museDirAngles(d)) : null };
+  if (gl && scProg && gl.getError) { const e = gl.getError(); if (e) out.glError = e; }
   return out;
 }
 window.cwDiag = cwDiag;
@@ -2551,38 +2657,213 @@ layout(location=2) in vec2 aUV;
 uniform mat3 uRot;
 uniform vec3 uShift;
 uniform float uDist, uFoc, uCx, uCy, uVw, uVh, uZn, uZf;
-out vec3 vPos; out vec3 vNrm; out vec2 vUV; out vec2 vLocal;
-vec2 screen(vec3 w) {
-  float z = max(uDist - w.z, 0.4);
-  return vec2(((uCx + w.x * uFoc / z) / uVw) * 2.0 - 1.0,
-              1.0 - ((uCy - w.y * uFoc / z) / uVh) * 2.0);
-}
+out vec3 vPos; out vec3 vNrm; out vec2 vUV; out vec2 vLocal; out vec3 vObj; out vec3 vLocN;
 void main() {
   vec3 w = uRot * aPos + uShift;
   vPos = w; vNrm = uRot * aNrm; vUV = aUV; vLocal = aPos.xy;   // 局部坐标：程序纹理钉在网格上
+  vObj = aPos; vLocN = aNrm;                                   // 网格局部坐标/法线：阴影图采样、材质分面
+  /* 顶点位置：clip = (NDC·z, z)，写成除法的等价仿射式：
+       x_clip = (2·cx/vw − 1)·z + (2·foc/vw)·x       → 除以 z 后正是老版 screen() 的 x
+     三条纪律，缺一都是实打实的 bug：
+     ① w 不能取常数 1.0——那样 vPos/vObj/vNrm 按屏幕坐标线性插值，没有透视校正。1m 长的台面又大又斜，
+        片元拿到的 vObj/vPos 全是错值（台面正中读出 x≈14.6，真值 0），光池、阴影图采样、接触暗化、
+        木纹坐标全跟着错位，怎么调参都不对。
+     ② z 不能为负（w<0 交给 GPU 裁）——本机 WebGL 后端（ANGLE/D3D）实测把整个台面裁成一条斜带，不可依赖。
+     ③ z 夹到 0.4 的顶点在插值里占极大权重，会把所在三角形整个带歪——所以伸到相机背后的网格
+        （台面、背板、基岩、灯模）由 CPU 每帧先按近平面切干净（scClipNear），走到这里的顶点都在相机前方。 */
   float z = max(uDist - w.z, 0.4);
-  // 与 GL_VS 同一条纪律：xy 已是 NDC，clip.w 必须是常量 1.0（GPU 还会再除一次 w）
-  vec2 sp = screen(w);
-  gl_Position = vec4(sp.x, sp.y, (2.0 * (z - uZn) / max(uZf - uZn, 1e-4)) - 1.0, 1.0);
+  gl_Position = vec4((2.0 * uCx / uVw - 1.0) * z + 2.0 * uFoc * w.x / uVw,
+                     (1.0 - 2.0 * uCy / uVh) * z + 2.0 * uFoc * w.y / uVh,
+                     ((2.0 * (z - uZn) / max(uZf - uZn, 1e-4)) - 1.0) * z, z);
 }`;
 
-/* 场景着色：六灯 Lambert + 与晶体同款的"只按主光归一"，材质就三个参数
-   （颜色 / 高光强度 / 锐度），纸面带贴图（贴图就是纸面照片本身）。 */
+/* 场景着色。两条路：
+   ① 通用（uMat=0）：台面/纸张/基岩——六灯 Lambert + 与晶体同款的"只按主光归一"（老路径原样保留）。
+   ② 展台（uMat=1/2/3）：三盏射灯按**点光源 + 锥形光池 + 距离衰减**打，主灯走阴影图，
+      接触点解析暗化（AO），台面顶叠一层标本的平面倒影；材质分木/白/玻璃。
+   旧版的病根：展台被六盏**方向光**均匀照亮（水平面上 N·L 是常数）——白台 0.90×(1.12+0.62·lam)
+      直接削顶成一块纯白、木台是一张平涂棕纸；没有光池、没有影子、没有倒影，标本像贴上去的。 */
 const SC_FS = `#version 300 es
 precision highp float;
-in vec3 vPos; in vec3 vNrm; in vec2 vUV; in vec2 vLocal;
+precision highp sampler2DShadow;
+in vec3 vPos; in vec3 vNrm; in vec2 vUV; in vec2 vLocal; in vec3 vObj; in vec3 vLocN;
 uniform vec3 uLigDir[6];
 uniform vec3 uLigCol[6];
 uniform vec3 uLigInt[6];
 uniform float uDist, uAmbK, uExpo, uKeyExpo, uFillGain, uSpec, uShin, uAlpha, uHasTex;
 uniform vec3 uAmbT;
 uniform vec3 uColor;
-uniform float uWood;          // >0.5 = 台面画木纹（世界坐标程序条纹，不贴图）
+uniform float uWood;
 uniform sampler2D uTex;
+uniform float uMat;
+uniform float uCm;
+uniform vec4 uPed;
+uniform vec3 uLampP[3];
+uniform vec3 uLampA[3];
+uniform vec3 uLampW[3];
+uniform float uLampWs[3];
+uniform float uLampD;
+uniform vec2 uCone;
+uniform float uGain;
+uniform float uFloor;
+uniform float uReflK;
+uniform float uF0;
+uniform float uBlur;
+uniform float uAO;
+uniform vec4 uAOP[6];
+uniform sampler2DShadow uShadow;
+uniform mat4 uLVP;
+uniform float uShadowK;
+uniform float uShadowBias;
+uniform float uShadowSoft;
+uniform sampler2D uRefl;
+uniform vec2 uRes;
+uniform sampler2D uNoise;
+uniform float uEmit;
+uniform mat3 uRot;      // 与顶点着色器同名同一个 uniform（模型→视）：基岩凹凸要把物体坐标轴搬到视空间
 out vec4 frag;
+
+float nz(vec2 p) {
+  return texture(uNoise, p / 128.0).r;
+}
+float fbm(vec2 p) {
+  return 0.55 * nz(p) + 0.30 * nz(p * 2.03 + vec2(7.1, 3.3)) + 0.15 * nz(p * 4.07 + vec2(13.3, 5.7));
+}
+/* 木纹：坐标用**厘米**（o × uCm），纹理尺度与标本大小无关；顺纹沿台面长边（x）。
+   深色胡桃木、哑光（大英博物馆展台那种）：
+     · 轮线：约 4mm 一道的细深线——上一版是 1.8cm 一道的宽条，读出来是沉积层理/斑马纹；
+       轮线被顺纹方向拉长的缓慢起伏轻轻弯出弧度；
+     · 色调：沿板面缓慢变化的明暗（同一块板各处的色差），饱和度压低；
+     · 远处按像素足迹淡出轮线：程序纹理没有 mipmap，不淡出的话掠射处会闪成摩尔纹。
+   侧面改用高度做"横向"坐标，过棱处与顶面接上（木纹不断）。
+   （更早一版是 6mm 一道的等距波纹，像条码；再早是按世界单位走的正弦条纹，用户评价"感觉很差"。） */
+vec3 woodAlbedo(vec3 o) {
+  vec3 an = abs(vLocN);
+  float across = (an.z > 0.5) ? o.y : ((an.y > 0.5) ? o.z + sign(vLocN.y) * uPed.y : o.y);
+  vec2 p = vec2(o.x, across) * uCm;
+  float tone = fbm(p * vec2(0.010, 0.035) + vec2(3.0, 11.0));
+  float w1 = fbm(p * vec2(0.020, 0.090) + vec2(31.0, 17.0));
+  float w2 = fbm(p * vec2(0.080, 0.012) + vec2(5.0, 23.0));      // 沿顺纹方向拉得很长：轮线时隐时现、疏密渐变（不然是等距的百叶线）
+  float r = p.y * 2.6 * (0.88 + 0.24 * w2) + (w1 - 0.5) * 1.4 + (tone - 0.5) * 0.8;
+  float ring = abs(fract(r) - 0.5) * 2.0;                         // 0 = 轮线（深），1 = 轮间（浅）
+  float g = mix(0.55, smoothstep(0.02, 0.45, ring), (1.0 - smoothstep(0.25, 0.60, fwidth(r))) * (0.55 + 0.45 * w2));
+  float fiber = fbm(vec2(p.x * 0.05, p.y * 4.0));
+  vec3 c = mix(vec3(0.095, 0.066, 0.047), vec3(0.165, 0.118, 0.082), 0.62 * g + 0.38 * fiber);
+  return c * (0.82 + 0.36 * tone);
+}
+/* 阴影图（主灯正交投影，深度比较 + 硬件双线性 + 12 点泊松盘）：1 = 受光。
+   范围外恒受光；uShadowK 是"影子里还剩多少直射光被扣掉"。
+   采样点先沿法线推开 uShadowBias（世界单位）：基岩丘既是遮挡体又是受影面，不推开会长满深度痤疮。 */
+float shadowF(vec3 p) {
+  vec3 q = p + vLocN * uShadowBias;
+  vec4 lp = uLVP * vec4(q, 1.0);
+  vec3 sc = lp.xyz / lp.w * 0.5 + 0.5;
+  if (sc.x < 0.004 || sc.x > 0.996 || sc.y < 0.004 || sc.y > 0.996 || sc.z > 0.998) return 1.0;
+  float s = 0.0;
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * 2.399963;
+    float rr = sqrt((float(i) + 0.5) / 12.0);
+    s += texture(uShadow, vec3(sc.xy + vec2(cos(a), sin(a)) * rr * uShadowSoft, sc.z - 0.0008));
+  }
+  return mix(1.0, s / 12.0, uShadowK);
+}
+/* 三盏射灯（视空间点光源）：锥形光池（外锥→内锥渐亮）+ 距离衰减（瞄准点处 = 1）+ N·L；
+   只有主灯（i=0）走阴影图——轮廓灯/补光强度低，影子叠影只会把台面搅脏。 */
+void lamps(vec3 n, vec3 v, out vec3 dif, out float spc) {
+  dif = vec3(0.0);
+  spc = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec3 toL = uLampP[i] - vPos;
+    float d = length(toL);
+    vec3 l = toL / max(d, 1e-4);
+    float ndl = max(0.0, dot(n, l));
+    float cone = smoothstep(uCone.y, uCone.x, dot(-l, uLampA[i]));
+    float att = min(1.0, (uLampD * uLampD + 0.25 * uLampD * uLampD) / (d * d + 0.25 * uLampD * uLampD));
+    float sh = (i == 0) ? shadowF(vObj) : 1.0;
+    vec3 hv = normalize(l + v);
+    dif += uLampW[i] * (cone * att * ndl * sh);
+    spc += uLampWs[i] * (cone * att * sh) * pow(max(0.0, dot(n, hv)), uShin);
+  }
+}
+/* 接触暗化：每颗晶体最低点处一团解析的遮蔽（标本压在台面上，紧贴处最暗、往外渐亮）。
+   影子解决"光被挡住"，这团解决"台面自己反弹的光被标本挡住"——两者缺一都像悬空。 */
+float contactAO(vec3 p) {
+  float a = 0.0;
+  for (int i = 0; i < 6; i++) {
+    vec4 c = uAOP[i];
+    a = max(a, (c.w > 0.0) ? 1.0 - smoothstep(c.w * 0.15, c.w, distance(p.xy, c.xy)) : 0.0);
+  }
+  return 1.0 - a * uAO;
+}
+/* 基岩的凹凸法线：高度场取两层厘米尺度的噪声，差分求它沿物体 x/y 的梯度（斜率），
+   再投到当前法线的切平面上去扰法线。几何网格只有 ~2600 个三角形 + 平滑法线，
+   砂粒级的粗糙感全靠这一层——没有它岩丘就是一块光滑的黏土。 */
+vec3 rockNormal(vec3 n, vec3 o) {
+  vec2 q = o.xy * uCm;
+  vec2 k1 = q * 2.2 + vec2(5.0, 9.0), k2 = q * 6.5 + vec2(17.0, 3.0);
+  vec2 g = vec2(nz(k1 + vec2(0.35, 0.0)) - nz(k1 - vec2(0.35, 0.0)), nz(k1 + vec2(0.0, 0.35)) - nz(k1 - vec2(0.0, 0.35))) * 0.6
+         + vec2(nz(k2 + vec2(0.35, 0.0)) - nz(k2 - vec2(0.35, 0.0)), nz(k2 + vec2(0.0, 0.35)) - nz(k2 - vec2(0.0, 0.35))) * 0.4;
+  vec3 ax = uRot * vec3(1.0, 0.0, 0.0), ay = uRot * vec3(0.0, 1.0, 0.0);
+  vec3 tx = ax - n * dot(n, ax), ty = ay - n * dot(n, ay);
+  return normalize(n - (tx * g.x + ty * g.y) * 0.9);
+}
 void main() {
   vec3 n = normalize(vNrm);
   vec3 v = normalize(vec3(0.0, 0.0, uDist) - vPos);
+  if (uMat > 5.5) {
+    /* 灯口光晕：朝相机的加法混合小面片，从中心向外指数衰减（灯"开着"的信号） */
+    float d2 = dot(vLocal, vLocal);
+    float a = uEmit * (0.85 * exp(-d2 * 9.0) + 0.14 * exp(-d2 * 2.2)) * max(0.0, 1.0 - d2 * 0.25);
+    frag = vec4(uColor * a, a);
+    return;
+  }
+  if (uMat > 0.5) {
+    vec3 dif = vec3(0.0);
+    float spc = 0.0;
+    lamps((uMat > 4.5 && uMat < 5.5) ? rockNormal(n, vObj) : n, v, dif, spc);   // 基岩用带凹凸的法线受光
+    float ao = contactAO(vObj);
+    vec3 col = vec3(0.0);
+    if (uMat < 1.5) {
+      col = woodAlbedo(vObj) * (uFloor * uAmbT + dif * uGain * ao) + uLigCol[0] * (spc * uSpec * ao);
+    } else if (uMat < 2.5) {
+      col = uColor * (uFloor * uAmbT + dif * uGain * ao) + vec3(spc * uSpec * ao);
+    } else if (uMat < 3.5) {
+      /* 玻璃：透过台面看到的是黑房间，本体近乎不可见；看得见的是三样东西——
+         ① 光池里被板体散射出来的一层薄雾 ② 射灯的高光带 ③ 磨边里"导光"的亮边（越靠棱越亮） */
+      float lum = dot(dif, vec3(0.30, 0.55, 0.15));
+      float ed = (vLocN.z > 0.5) ? min(uPed.x - abs(vObj.x), uPed.y - abs(vObj.y)) * uCm : 0.0;
+      vec3 glow = vec3(0.70, 0.93, 0.97) * (0.05 + 0.95 * lum) * exp(-ed * 0.75);
+      col = uColor * (dif * uGain * ao) + glow * 0.55 + uLigCol[0] * (spc * uSpec);
+    } else if (uMat < 5.5) {
+      /* 围岩基岩：射灯照明（与台面同一组灯、同一张阴影图）+ 噪声起伏的反照率 + 丘脚压暗。
+         黑底标本照也走这里：走通用路径时它是六灯均匀照明下的一块浅色扁饼，
+         边缘一圈硬折线，和"展柜里打着灯的标本"完全脱节。uPed.w = 丘高（世界单位）。 */
+      float n1 = fbm(vObj.xy * uCm * 0.9 + vec2(vObj.z * 7.0, vObj.z * 5.0));
+      float n2 = nz(vObj.xy * uCm * 3.1 + vec2(vObj.z * 11.0, 0.0));
+      float up = clamp(vObj.z / max(uPed.w, 1e-3), 0.0, 1.0);
+      vec3 alb = uColor * (0.55 + 0.80 * n1) * (0.84 + 0.32 * n2);
+      col = alb * (0.05 * uAmbT + dif * 0.9 * ao * (0.5 + 0.5 * up)) + vec3(spc * 0.14 * ao);   // 哑光：泥灰岩不是发光体
+    } else {
+      col = uColor * (0.05 * uAmbT + dif * 0.6) + vec3(spc * uSpec) + uColor * vUV.y * uEmit;
+    }
+    /* 台面顶：标本的平面倒影（镜像场景离屏渲染 → 按屏幕坐标取回）。反射率走 Schlick 菲涅耳，
+       越掠射越强——玻璃站着看是暗的、压低视角就亮成一面镜子。 */
+    if (uReflK > 0.0 && vLocN.z > 0.5) {
+      float ct = clamp(abs(dot(n, v)), 0.0, 1.0);
+      float F = uF0 + (1.0 - uF0) * pow(1.0 - ct, 5.0);
+      vec2 ruv = gl_FragCoord.xy / uRes;
+      vec4 r = texture(uRefl, ruv);
+      if (uBlur > 0.0) {
+        vec4 r4 = texture(uRefl, ruv + vec2(uBlur, uBlur) / uRes) + texture(uRefl, ruv + vec2(-uBlur, uBlur) / uRes)
+                + texture(uRefl, ruv + vec2(uBlur, -uBlur) / uRes) + texture(uRefl, ruv - vec2(uBlur, uBlur) / uRes);
+        r = (r + r4 * 0.5) / 3.0;
+      }
+      float kr = F * uReflK;
+      col = col * (1.0 - kr * 0.6) + r.rgb * r.a * kr;
+    }
+    frag = vec4(clamp(col * uExpo, 0.0, 1.0), 1.0);
+    return;
+  }
   float lam = 0.0, sp = 0.0;
   for (int i = 0; i < 6; i++) {
     vec3 l = normalize(uLigDir[i]);
@@ -2603,7 +2884,8 @@ void main() {
     base *= 1.0 - 0.08 * smoothstep(0.15, 0.9, gr);
   }
   if (uHasTex > 0.5) base *= texture(uTex, vUV).rgb;
-  vec3 c = base * (uAmbK * uAmbT + 0.62 * lam) + sp;
+  float sh = (uShadowK > 0.0) ? shadowF(vObj) : 1.0;     // 基岩也接主灯的影子（晶体压在基质上的暗块）
+  vec3 c = base * (uAmbK * uAmbT * (0.45 + 0.55 * sh) + 0.62 * lam * sh) + sp * sh;
   frag = vec4(clamp(c * uExpo, 0.0, 1.0), uAlpha);
 }`;
 
@@ -2633,13 +2915,15 @@ function specHalfW() {          // 组合的世界渲染半宽（主晶 + extras
   }
   return hw || 1;
 }
-const PED_PHYS = { W: 50, D: 25, TH: 3, BH: 60, BT: 2 };   // 物理半宽/半深/半厚/背板高/背板半厚（cm）——0.5m×1m（用户定），台面尺寸滑杆可再放大
+const PED_PHYS = { W: 50, D: 25, TH: 3, THG: 9, BH: 60, BT: 2 };   // 物理半宽/半深/厚/玻璃厚/背板高/背板半厚（cm）——0.5m×1m（用户定），台面尺寸滑杆可再放大
 function pedParams() {
   const cmPerUnit = specSizeCM() / (2 * specHalfW());
   const k = state.pedScale || 1;      // 用户可调台面尺寸（0.5×–2×；0.5m×1m 基准）
   const f = (cm) => cm / cmPerUnit * k;
-  return { W: f(PED_PHYS.W), Dp: f(PED_PHYS.D), TH: f(PED_PHYS.TH), BH: f(PED_PHYS.BH), BT: f(PED_PHYS.BT),
-           lamp: 12 / cmPerUnit * Math.sqrt(k), lampDist: 70 / cmPerUnit * Math.sqrt(k) };   // 灯具尺寸/灯距（cm→世界）
+  // 灯具/灯距按真实厘米换算、不随台面尺寸滑杆缩放：灯是房间里的东西，不是展台的配件
+  return { W: f(PED_PHYS.W), Dp: f(PED_PHYS.D), TH: f(state.bg === "glass" ? PED_PHYS.THG : PED_PHYS.TH),
+           BH: f(PED_PHYS.BH), BT: f(PED_PHYS.BT), cm: cmPerUnit,
+           lamp: 4 / cmPerUnit, lampDist: (state.lampDistCM || 70) / cmPerUnit };   // 灯口半径 4cm / 灯距（cm→世界）
 }
 function scPedestalMesh(withBack, P) {
   const W = P.W, Dp = P.Dp, TH = P.TH, BH = P.BH, BT = P.BT;
@@ -2653,39 +2937,53 @@ function scPedestalMesh(withBack, P) {
     q([[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]], [0, 0, -1]);  // 底 -z
     q([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], [1, 0, 0]);   // +x
     q([[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]], [-1, 0, 0]);  // -x
-    q([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], [0, 1, 0]);   // +y（面向相机的前缘）
+    q([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], [0, 1, 0]);   // +y（后侧面）。绕序：z×x = +y——
+    //                                                                    旧写法 (x0,z0)(x1,z0)(x1,z1) 是 x×z = −y，从外面看被背面剔除挖掉
     q([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0]);  // -y
   };
   box(-W, W, -Dp, Dp, -TH, 0);                       // 底板：顶面 z=0（接触线），厚 TH
-  if (withBack) box(-W, W, -Dp - 2 * BT, -Dp, 0, BH); // 背板：贴台面后缘立起（也是标准长方体）
+  if (withBack) box(-W, W, Dp, Dp + 2 * BT, 0, BH);  // 背板：贴台面**后缘**立起（也是标准长方体）
+  // ↑ 模型系里 −y 朝相机（前缘）、+y 是后缘。旧版写成 [-Dp-2BT, -Dp]：板立在了前缘，
+  //   一开背板就是一堵 1m×60cm 的墙挡在相机与标本之间——满屏棕板、标本被盖没。
   return new Float32Array(arr);
 }
 
-/* 博物馆射灯模型（用户："灯具建模化，不要太阳符号"）：8 段圆柱灯体 + 亮白灯口盘。
-   局部 z 轴 = 灯轴（灯口朝 +z，画时旋到指向标本）。单位尺寸，画时按 cm 换算缩放。 */
+/* 博物馆射灯模型（用户："灯具建模化，不要太阳符号"）。灯口半径 = 1 个模型单位（画时按 4cm 换算）：
+   灯口朝局部 +z，画时旋到指向标本。16 段圆台灯体 + 喇口遮光罩 + 亮灯口盘（uv.y=1 → 自发光）
+   + 后盖 + 向后延伸的支杆（灯是"挂"在什么东西上的，不是凭空浮着的小圆柱）。 */
 function scLampMesh() {
-  const arr = [], SEG = 8, R = 0.5, L = 1.6;
+  const arr = [], SEG = 16;
   const uvq = [[0, 0], [1, 0], [1, 1], [0, 1]];
   const ring = (z, r) => Array.from({ length: SEG }, (_, i) => {
     const a = i / SEG * Math.PI * 2;
     return [Math.cos(a) * r, Math.sin(a) * r, z];
   });
-  const top = ring(0, R), bot = ring(-L, R), mouth = ring(0, R * 1.16), glow = ring(0.02, R * 0.82);
-  for (let i = 0; i < SEG; i++) {
-    const j = (i + 1) % SEG;
-    const nx = Math.cos((i + 0.5) / SEG * Math.PI * 2), ny = Math.sin((i + 0.5) / SEG * Math.PI * 2);
-    scQuadOut(arr, [bot[i], bot[j], top[j], top[i]], [nx, ny, 0], uvq);          // 灯体侧面（法线径向）
-    scQuadOut(arr, [mouth[i], mouth[j], glow[j], glow[i]], [nx * 0.5, ny * 0.5, 0.86], uvq); // 灯口锥面
+  const side = (za, ra, zb, rb) => {            // 圆台侧面；法线 = 径向 + 轴向分量 −dr/dz
+    const A = ring(za, ra), B = ring(zb, rb);
+    const slope = (ra - rb) / Math.max(1e-6, zb - za);   // = −dr/dz：朝前喇叭口（r 随 z 变大）的外法线向后仰
+    for (let i = 0; i < SEG; i++) {
+      const j = (i + 1) % SEG, am = (i + 0.5) / SEG * Math.PI * 2;
+      // 旧版写成 −slope（符号反了）：遮光罩外表面被当成"朝前"打光——灯口一圈发亮、罩身却是暗的
+      const nr = unit([Math.cos(am), Math.sin(am), slope]);
+      scQuadOut(arr, [A[i], A[j], B[j], B[i]], [nr[0], nr[1], nr[2]], uvq);
+    }
+  };
+  const fan = (z, r, n, v) => {                 // 圆盘（扇面），v = uv.y（自发光掩码）
+    const c = ring(z, r), flip = n[2] < 0;      // 朝 −z 的盘（后盖）：顶点顺序反过来才是"从外看逆时针"
+    for (let i = 1; i < SEG - 1; i++) arr.push(...c[0], ...n, 0, v, ...(flip ? c[i + 1] : c[i]), ...n, 0, v, ...(flip ? c[i] : c[i + 1]), ...n, 0, v);
+  };
+  side(-6.0, 0.16, -2.3, 0.16);                 // 支杆（向后伸出画面）
+  side(-2.3, 0.90, -0.35, 1.00);                // 灯体
+  side(-0.35, 1.00, 0.0, 1.25);                 // 遮光罩（喇口）
+  fan(-2.3, 0.90, [0, 0, -1], 0);               // 后盖
+  {                                             // 罩口端面（环面，暗）。顺序：内 a → 外 a → 外 b → 内 b——从外（+z）看逆时针；
+    const o = ring(0, 1.25), n = [0, 0, 1];      // 旧写法"内 a → 内 b → 外 b → 外 a"是顺时针，与法线 +z 相反
+    for (let i = 0; i < SEG; i++) {
+      const j = (i + 1) % SEG, a = i / SEG * Math.PI * 2, b = j / SEG * Math.PI * 2;
+      scQuadOut(arr, [[Math.cos(a), Math.sin(a), 0], o[i], o[j], [Math.cos(b), Math.sin(b), 0]], n, uvq);
+    }
   }
-  const cap = ring(-L, R);
-  for (let i = 1; i < SEG - 1; i++) {                                             // 后盖扇面
-    const n = [0, 0, -1];
-    arr.push(...cap[0], ...n, 0, 0, ...cap[i], ...n, 0, 0, ...cap[i + 1], ...n, 0, 0);
-  }
-  const gz = ring(0.05, R * 0.82), cn = [0.5, 0.5, 0.7];
-  for (let i = 1; i < SEG - 1; i++) {                                             // 灯口亮盘（朝 +z 微倾法线）
-    arr.push(...gz[0], ...cn, 0, 0, ...gz[i], ...cn, 0, 0, ...gz[i + 1], ...cn, 0, 0);
-  }
+  fan(0.01, 1.0, [0, 0, 1], 1);                 // 灯口亮盘（自发光）
   return new Float32Array(arr);
 }
 
@@ -2705,96 +3003,152 @@ function scSceneMeshes() {
   return { table: new Float32Array(table), paper: new Float32Array(paper) };
 }
 
-/* 泥灰岩基岩（产地组合 setup.base = "matrix"）：贴在台面上的低多边形圆丘，
+/* 泥灰岩基岩（产地组合 setup.base = "matrix"）：贴在台面上的低矮岩丘，
    晶体底部埋进丘里——对应 Navajún 标本"立方体从灰绿色泥灰岩里长出来"的形态。
-   高度中心 ~0.30（晶体半尺寸 1，即埋入约三分之一）、边缘收到台面；
-   轮廓与高度用固定种子的伪随机扰动，同一块标本每次渲染一致。
-   法线逐面平直（flat）：低多边形的碎面感正是粗糙基质该有的样子。 */
+   · 高度 = 丘形包络 hAt(r) × [SINK, 1.25] 的**值噪声** + BASE：噪声逐点求值（不是逐顶点随机数），
+     相邻三角形共享的顶点高度相同 → 曲面连续，可以求平滑顶点法线；
+   · 下限仍是 SINK·hAt + BASE（= scMoundLow）：晶体落座"坐到下限上"的保证不变；
+   · 轮廓半径也用连续噪声起伏（±9%），不再是一圈锯齿。
+   旧版是 SEG48×4 环、逐顶点随机半径/高度、逐面平直法线：大三角形 + 锯齿边 + 平涂，
+   放在展台上像一张揉皱的纸（用户："矿物页效果有明显极大可以调整的余地"）。
+   粗糙感改由着色器给：厘米尺度的噪声反照率 + 噪声凹凸（uMat=5 分支）。 */
 function scMatrixMesh(noRim) {
-  const rnd = mulberry32(20261025);
-  const R = SC_MOUND.R, SEG = 48, RINGS = 4, H = SC_MOUND.H;
+  const R = SC_MOUND.R, SEG = 96, RINGS = 14, H = SC_MOUND.H, LO = SC_MOUND.SINK, HI = 1.25, B = SC_MOUND.BASE;
+  const hAt = (r) => H * Math.pow(Math.max(0, 1 - r / R), SC_MOUND.K);
+  const hash = (ix, iy) => {          // 整数格点哈希 → [0,1)；固定种子，同一块标本每次渲染一致
+    let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ 0x5bd1e995;
+    h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const vn = (x, y) => {              // 值噪声：格点哈希 + 平滑步双线性插值，取值 [0,1]
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+    return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+  };
+  const relief = (x, y) => 0.55 * vn(x * 2.1 + 31.7, y * 2.1 + 11.3) + 0.30 * vn(x * 5.3 + 7.7, y * 5.3 + 3.1) + 0.15 * vn(x * 12.1 + 1.9, y * 12.1 + 9.4);
+  const rad = (a) => R * (1 + 0.09 * (vn(50 + 3 * Math.cos(a), 50 + 3 * Math.sin(a)) - 0.5) * 2);   // 沿圆周取噪声 → 轮廓起伏且首尾相接
+  // 顶点网格：中心 1 个 + RINGS 环；idx(ri, si) 给顶点序号
+  const idx = (ri, si) => 1 + (ri - 1) * SEG + (si % SEG);
+  const P = [[0, 0, hAt(0) * (LO + (HI - LO) * relief(0, 0)) + B]], N = [[0, 0, 0]];
+  for (let ri = 1; ri <= RINGS; ri++) for (let si = 0; si < SEG; si++) {
+    const a = si / SEG * Math.PI * 2, r = ri / RINGS * rad(a), x = Math.cos(a) * r, y = Math.sin(a) * r;
+    P.push([x, y, hAt(r) * (LO + (HI - LO) * relief(x, y)) + B]); N.push([0, 0, 0]);
+  }
+  const tris = [];
+  for (let si = 0; si < SEG; si++) tris.push([0, idx(1, si), idx(1, si + 1)]);           // 从上方看逆时针
+  for (let ri = 1; ri < RINGS; ri++) for (let si = 0; si < SEG; si++) {
+    // 环带四边形：内 si → 外 si → 外 sj → 内 sj。从上方看逆时针（外 × 切向 = +z）。
+    // 旧版顺序是"内 si → 内 sj → 外 sj"——顺时针，靠 nrm() 强制朝上掩盖；平滑法线按绕序累加，绕序错一个全错
+    const a = idx(ri, si), b = idx(ri, si + 1), c = idx(ri + 1, si + 1), d = idx(ri + 1, si);
+    tris.push([a, d, c], [a, c, b]);
+  }
+  for (const [i, j, k] of tris) {       // 平滑法线：面积加权的面法线累加到各顶点
+    const e1 = sub(P[j], P[i]), e2 = sub(P[k], P[i]), n = cross(e1, e2);
+    for (const v of [i, j, k]) { N[v][0] += n[0]; N[v][1] += n[1]; N[v][2] += n[2]; }
+  }
   const arr = [];
   const push = (p, n) => arr.push(p[0], p[1], p[2], n[0], n[1], n[2], 0, 0);
-  const nrm = (a, b, c) => {
-    const n = unit(cross(sub(b, a), sub(c, a)));
-    return n[2] < 0 ? [-n[0], -n[1], -n[2]] : n;      // 朝上
-  };
-  // 环形顶点：ri = 0..RINGS（0 为中心），半径线性、高度中心高边缘收到台面下 BASE
-  const hAt = (r) => H * Math.pow(Math.max(0, 1 - r / R), SC_MOUND.K);
-  const pt = (ri, si) => {
-    const r = (ri / RINGS) * R;
-    const a = (si / SEG) * Math.PI * 2 + (ri % 2) * (Math.PI / SEG);   // 隔环错半格
-    const rr = r * (1 + (rnd() - 0.5) * 0.20);                          // 轮廓不规则
-    const z = ri === 0
-      ? H * (0.9 + rnd() * 0.2)
-      : Math.max(hAt(r) * (SC_MOUND.SINK + rnd() * (1.25 - SC_MOUND.SINK)) + SC_MOUND.BASE, SC_MOUND.BASE);
-    return [Math.cos(a) * rr, Math.sin(a) * rr, z];
-  };
-  const ring = (ri) => Array.from({ length: SEG }, (_, si) => pt(ri, si));
-  const center = pt(0, 0);
-  const rings = [];
-  for (let ri = 1; ri <= RINGS; ri++) rings.push(ring(ri));
-  // 中心扇面
-  for (let si = 0; si < SEG; si++) {
-    const a = center, b = rings[0][si], c = rings[0][(si + 1) % SEG];
-    const n = nrm(a, b, c);
-    push(a, n); push(b, n); push(c, n);
-  }
-  // 环间四边形
-  for (let ri = 0; ri + 1 < rings.length; ri++) {
-    const A = rings[ri], B = rings[ri + 1];
-    for (let si = 0; si < SEG; si++) {
-      const sj = (si + 1) % SEG;
-      const n = nrm(A[si], A[sj], B[sj]);
-      scQuadPush(arr, [A[si], A[sj], B[sj], B[si]], n);
-    }
-  }
+  for (const [i, j, k] of tris) for (const v of [i, j, k]) push(P[v], unit(N[v]));
   // 外缘一圈"垂边"包住底部（侧看有厚度，不露纸面穿帮）——纸面场景专用；
   // 黑底标本照（noRim）不画：垂边几乎竖直、暗灯下全黑，在黑底上围出"一圈黑框"，
   // 而黑底下丘外缘融进背景，不存在"露出纸面"的穿帮要防。
   if (noRim) return new Float32Array(arr);
-  const rim = rings[rings.length - 1];
+  const at = (ri, si) => P[idx(ri, si)];
   for (let si = 0; si < SEG; si++) {
-    const sj = (si + 1) % SEG;
-    const a = rim[si], b = rim[sj];
+    const a = at(RINGS, si), b = at(RINGS, si + 1);
     const a2 = [a[0], a[1], -0.02], b2 = [b[0], b[1], -0.02];
-    const n = nrm(a2, b2, a);
+    const n = unit(cross(sub(a2, a), sub(b, a)));        // 朝外（与旧版绕序一致：外法线 = (v, −u) 方向）
+    if (n[0] * a[0] + n[1] * a[1] < 0) { n[0] = -n[0]; n[1] = -n[1]; }
     push(a, n); push(b2, n); push(b, n);
     push(a, n); push(a2, n); push(b2, n);
   }
   return new Float32Array(arr);
-}
-function scQuadPush(arr, quad, n) {
-  const [a, b, c, d] = quad;
-  const push = (p) => arr.push(p[0], p[1], p[2], n[0], n[1], n[2], 0, 0);
-  push(a); push(b); push(c);
-  push(a); push(c); push(d);
 }
 
 let scReady = false, scProg = null, scTableBuf = null, scPaperBuf = null, scShadowBuf = null;
 let scTableN = 0, scPaperN = 0, scMatrixN = 0, scMatrixNRN = 0, scTex = null, scTexImg = null;
 let scMatrixNRBuf = null;
 let scPedBuf = null, scPedBackBuf = null, scPedN = 0, scPedBackN = 0, scPedKey = "";
-let scLampBuf = null, scLampN = 0;
+let scLampBuf = null, scLampN = 0, scGlowBuf = null, scGlowN = 0;
+let scFailMsg = null;                 // 场景程序（展台/基岩/灯模）编译链接失败的原因；null = 正常
+let scFailEl = null;                  // 上面那条失败横幅（sceneFail 只挂一次）
+let scShProg = null, scShUni = {};    // 阴影图深度通道（只写深度，不着色）
+let scVBO2 = null, scUpKey2 = "";     // 预通道（阴影/倒影）自己的顶点缓冲：不搅乱主通道的 GL_UP_KEY 缓存
+let scShadowFBO = null, scShadowTex = null, scReflFBO = null, scReflTex = null, scReflRB = null, scReflKey = "";
+let scNoiseTex = null, scFBOK = true; // 离屏目标一旦建不起来就整体关闭（阴影/倒影退化为无），不逐帧重试
+const SHADOW_SIZE = 1024;
+const SC_UNI = ["uRot", "uShift", "uDist", "uFoc", "uCx", "uCy", "uVw", "uVh", "uZn", "uZf",
+                "uLigDir", "uLigCol", "uLigInt", "uAmbK", "uAmbT", "uColor", "uHasTex", "uTex",
+                "uSpec", "uShin", "uAlpha", "uExpo", "uKeyExpo", "uFillGain", "uWood",
+                "uMat", "uCm", "uPed", "uLampP", "uLampA", "uLampW", "uLampWs", "uLampD", "uCone",
+                "uGain", "uFloor", "uReflK", "uF0", "uBlur", "uAO", "uAOP", "uShadow", "uLVP",
+                "uShadowK", "uShadowBias", "uShadowSoft", "uRefl", "uRes", "uNoise", "uEmit"];
+// ↑ uShadowK 曾漏在这里之外：scUni.uShadowK 是 undefined，gl.uniform1f(undefined, …) 被 WebGL 静默丢弃，
+//   投影开关两端像素完全一样——"阴影图不生效"排查了半天，根因是名单少一个名字。
 const scUni = {}, scAttr = {};
+/* 场景程序挂了不能静默：晶体照画、展台整个消失，用户只会觉得"展台 buggy"。
+   挂横幅 + 记进 cwDiag()，和晶体程序的 glBanner 同一纪律。 */
+function sceneFail(text) {
+  scFailMsg = text;
+  console.error("[CrystalWorld] 场景程序不可用：" + text);
+  if (document.body && !scFailEl) {                 // 横幅只挂一次（记在模块变量里，不靠按 id 查 DOM）
+    const d = document.createElement("div");
+    d.id = "scfail";
+    d.textContent = "展台渲染不可用（" + text + "），详见控制台。";
+    d.style.cssText = "position:fixed;left:8px;bottom:40px;z-index:99;max-width:70%;" +
+      "padding:6px 10px;border-radius:6px;background:rgba(120,20,20,.92);color:#fff;font:12px/1.5 sans-serif";
+    document.body.appendChild(d);
+    scFailEl = d;
+  }
+}
+/* 阴影通道的顶点着色器：只认 aPos（位置 0），把世界（台面系）坐标经光空间矩阵直接送进裁剪空间。
+   晶体缓冲（12 float）与场景缓冲（8 float）都能用——步长在绑定时给。 */
+const SH_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uLVP;
+uniform mat3 uRot;
+uniform vec3 uShift;
+uniform float uScale;
+void main() {
+  gl_Position = uLVP * vec4(uRot * (aPos * uScale) + uShift, 1.0);
+}`;
+const SH_FS = `#version 300 es
+precision highp float;
+void main() {}
+`;
 function glSceneInit() {
   if (scReady) return !!scProg;
   scReady = true;
   if (!gl) return false;
   const vs = glCompile(gl.VERTEX_SHADER, SC_VS);
   const fs = glCompile(gl.FRAGMENT_SHADER, SC_FS);
-  if (!vs || !fs) return false;
+  if (!vs || !fs) { sceneFail("场景着色器编译失败"); return false; }
   scProg = gl.createProgram();
   gl.attachShader(scProg, vs); gl.attachShader(scProg, fs);
   gl.linkProgram(scProg);
-  if (!gl.getProgramParameter(scProg, gl.LINK_STATUS)) { scProg = null; return false; }
+  if (!gl.getProgramParameter(scProg, gl.LINK_STATUS)) { sceneFail("场景程序链接失败：" + gl.getProgramInfoLog(scProg)); scProg = null; return false; }
   gl.deleteShader(vs); gl.deleteShader(fs);
-  for (const n of ["uRot", "uShift", "uDist", "uFoc", "uCx", "uCy", "uVw", "uVh", "uZn", "uZf",
-                   "uLigDir", "uLigCol", "uLigInt", "uAmbK", "uAmbT", "uColor", "uHasTex", "uTex",
-                   "uSpec", "uShin", "uAlpha", "uExpo", "uKeyExpo", "uFillGain", "uWood"]) {
-    scUni[n] = gl.getUniformLocation(scProg, n);
-  }
+  for (const n of SC_UNI) scUni[n] = gl.getUniformLocation(scProg, n);
   for (const n of ["aPos", "aNrm", "aUV"]) scAttr[n] = gl.getAttribLocation(scProg, n);
+  gl.useProgram(scProg);
+  if (gl.uniform1i) {                       // 采样器单元：0 纸面贴图 / 1 阴影图 / 2 倒影图 / 3 噪声
+    gl.uniform1i(scUni.uTex, 0); gl.uniform1i(scUni.uShadow, 1); gl.uniform1i(scUni.uRefl, 2); gl.uniform1i(scUni.uNoise, 3);
+  }
+  const svs = glCompile(gl.VERTEX_SHADER, SH_VS);
+  const sfs = glCompile(gl.FRAGMENT_SHADER, SH_FS);
+  if (svs && sfs) {
+    scShProg = gl.createProgram();
+    gl.attachShader(scShProg, svs); gl.attachShader(scShProg, sfs);
+    gl.linkProgram(scShProg);
+    if (!gl.getProgramParameter(scShProg, gl.LINK_STATUS)) { sceneFail("阴影程序链接失败"); scShProg = null; }
+    else {
+      for (const n of ["uLVP", "uRot", "uShift", "uScale"]) scShUni[n] = gl.getUniformLocation(scShProg, n);
+      scShUni.aPos = gl.getAttribLocation(scShProg, "aPos");
+    }
+    gl.deleteShader(svs); gl.deleteShader(sfs);
+  } else sceneFail("阴影着色器编译失败");
+  scVBO2 = gl.createBuffer();
   const mesh = scSceneMeshes();
   scTableBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, scTableBuf);
@@ -2812,6 +3166,7 @@ function glSceneInit() {
   gl.bindBuffer(gl.ARRAY_BUFFER, scMatrixBuf);
   gl.bufferData(gl.ARRAY_BUFFER, matrixMesh, gl.STATIC_DRAW);
   scMatrixN = matrixMesh.length / SC_STRIDE;
+  SC_SRC.set(scMatrixBuf, matrixMesh);
   const P0 = pedParams();
   const ped = scPedestalMesh(false, P0), pedBack = scPedestalMesh(true, P0);
   const lamp = scLampMesh();
@@ -2819,19 +3174,33 @@ function glSceneInit() {
   gl.bindBuffer(gl.ARRAY_BUFFER, scLampBuf);
   gl.bufferData(gl.ARRAY_BUFFER, lamp, gl.STATIC_DRAW);
   scLampN = lamp.length / SC_STRIDE;
+  SC_SRC.set(scLampBuf, lamp);
+  {
+    const q = [];                                                   // 灯口光晕的朝相机面片（单位方块）
+    scQuadOut(q, [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [0, 0, 1], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const glow = new Float32Array(q);
+    scGlowBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, scGlowBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, glow, gl.STATIC_DRAW);
+    scGlowN = glow.length / SC_STRIDE;
+    SC_SRC.set(scGlowBuf, glow);
+  }
   scPedBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, scPedBuf);
   gl.bufferData(gl.ARRAY_BUFFER, ped, gl.STATIC_DRAW);
   scPedN = ped.length / SC_STRIDE;
+  SC_SRC.set(scPedBuf, ped);
   scPedBackBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, scPedBackBuf);
   gl.bufferData(gl.ARRAY_BUFFER, pedBack, gl.STATIC_DRAW);
   scPedBackN = pedBack.length / SC_STRIDE;
+  SC_SRC.set(scPedBackBuf, pedBack);
   const matrixNR = scMatrixMesh(true);            // 黑底标本照用（无垂边）
   scMatrixNRBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, scMatrixNRBuf);
   gl.bufferData(gl.ARRAY_BUFFER, matrixNR, gl.STATIC_DRAW);
   scMatrixNRN = matrixNR.length / SC_STRIDE;
+  SC_SRC.set(scMatrixNRBuf, matrixNR);
   return true;
 }
 /* 纸面贴图：复用背景照片的 Image。桩环境没有纹理入口（createTexture 不存在），
@@ -2876,7 +3245,7 @@ function scContact(project, insts) {
   for (const it of insts) {
     if (!it.geo) continue;
     for (const p of it.geo.P) {
-      const q = it.main ? p : instXform(it, p);
+      const q = scInstPoint(it, p);
       const v = dot(q, SC_PRE_N);
       if (v < d) d = v;
     }
@@ -2897,7 +3266,7 @@ function scShadowFan(contact, project, insts) {
   for (const it of insts) {
     if (!it.geo) continue;
     for (const p of it.geo.P) {
-      const q = it.main ? p : instXform(it, p);
+      const q = scInstPoint(it, p);
       const W = mv(project.R, q);
       const t = dot(sub(W, contact.P0), n) / den;
       flat.push([W[0] - dl[0] * t, W[1] - dl[1] * t, W[2] - dl[2] * t]);
@@ -2916,53 +3285,515 @@ function scShadowFan(contact, project, insts) {
   }
   return new Float32Array(out);
 }
-/* 场景绘制入口（在晶体之前调用，共享深度缓冲）。zn/zf 由 glRender 统一算好传入。 */
-function glSceneDraw(project, opts, insts, zn, zf, litArrays) {
-  if (!glSceneInit()) return false;
+/* ══════════ 展馆渲染：离屏目标 / 光位 / 预通道（阴影图 + 倒影图）══════════
+   矿物页的展台要像"房间里的展台"，缺一不可的四样东西：光池、影子、倒影、看得见的灯。
+     · 光池：三盏射灯按点光源 + 锥形衰减打台面（旧版是六盏方向光均匀照，水平面没有明暗变化）；
+     · 影子：主灯正交投影的阴影图（1024² 深度纹理，比较模式 + 12 点泊松盘）——真影子，
+             不是纸面那条凸包扇面；外加接触点的解析暗化（AO）；
+     · 倒影：台面顶是一面镜子——把场景关于台面镜像后画进半分辨率离屏图，台面着色时按屏幕
+             坐标取回（平面反射的标准做法），反射率走菲涅耳；
+     · 灯：射灯模型钉在世界系灯位上（旧版把视空间方向又乘了一次相机旋转，灯位随场景乱转，
+             而且 70cm 的灯距在默认视野 ±15cm 之外——从来没进过画面）。                        */
+function scBindTex(unit, tex) {
+  if (gl.activeTexture) gl.activeTexture((gl.TEXTURE0 || 0x84C0) + unit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+}
+function scTexParams(wrap) {
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+}
+/* 128² 白噪声（RGBA）：配合硬件双线性 + REPEAT 就是一张无穷平铺的值噪声，
+   片元着色器里一次采样一层，比逐像素算哈希噪声便宜一个量级（手机上转台也要 60fps）。 */
+function scNoiseTexture() {
+  if (scNoiseTex) return scNoiseTex;
+  if (!gl.createTexture || !gl.texImage2D || !gl.texParameteri) return null;
+  const N = 128, data = new Uint8Array(N * N * 4);
+  let s = 20261206;
+  for (let i = 0; i < data.length; i++) { s = (s * 1664525 + 1013904223) >>> 0; data[i] = s >>> 24; }
+  const tex = gl.createTexture();
+  scBindTex(3, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  scTexParams(gl.REPEAT);
+  scNoiseTex = tex;
+  return tex;
+}
+/* 离屏目标：建不起来（老驱动 / 移动端）就整体关闭——阴影与倒影退化为无，台面照画，绝不白屏。 */
+let scReflW = 0, scReflH = 0;
+function scTargets(opts) {
+  if (!scFBOK || !gl.createFramebuffer || !gl.createTexture || !gl.texImage2D || !gl.bindFramebuffer) return false;
+  scNoiseTexture();
+  if (!scShadowFBO) {
+    const tex = gl.createTexture();
+    scBindTex(1, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    scTexParams(gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+    if (gl.drawBuffers) gl.drawBuffers([gl.NONE]);
+    if (gl.readBuffer) gl.readBuffer(gl.NONE);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) { scFBOK = false; return false; }
+    scShadowTex = tex; scShadowFBO = fb;
+  }
+  const w = Math.max(1, Math.round(opts.vw * (opts.dpr || 1) / 2)), h = Math.max(1, Math.round(opts.vh * (opts.dpr || 1) / 2));
+  const key = w + "x" + h;
+  if (key !== scReflKey) {
+    if (scReflFBO && gl.deleteFramebuffer) { gl.deleteFramebuffer(scReflFBO); gl.deleteTexture(scReflTex); gl.deleteRenderbuffer(scReflRB); }
+    const tex = gl.createTexture();
+    scBindTex(2, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    scTexParams(gl.CLAMP_TO_EDGE);
+    const rb = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    if (gl.drawBuffers) gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) { scFBOK = false; return false; }
+    scReflTex = tex; scReflRB = rb; scReflFBO = fb; scReflKey = key; scReflW = w; scReflH = h;
+  }
+  return true;
+}
+/* ── 4×4 矩阵（列主序 16 元，直接上传 GLSL mat4）：只给阴影图的光空间投影用 ── */
+function m4mul(a, b) {
+  const o = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+    for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+  return o;
+}
+/* 光视图：行向量基 s/u/w，把 T 挪到原点。w 是光空间的 z 轴——按 GL 眼空间的约定指向"离开灯"的方向
+   （深度朝 +z 递增），所以调用方传的是 −灯方向。 */
+function m4lightView(s, u, w, T) {
+  return [s[0], u[0], w[0], 0, s[1], u[1], w[1], 0, s[2], u[2], w[2], 0, -dot(s, T), -dot(u, T), -dot(w, T), 1];
+}
+/* 正交投影（列主序）。n/f 是光空间 z 的**取值范围**（近小远大），直接映到 NDC −1/+1——
+   不是 glOrtho 那种"到相机的正距离"。照抄 glOrtho 的 −2/(f−n) 会把深度轴再翻一次：
+   近远面整体错位，受影面全落到范围外，阴影图形同虚设（实测两轮才看清）。 */
+function m4ortho(l, r, b, t, n, f) {
+  return [2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, 2 / (f - n), 0,
+          -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1];
+}
+/* 展台材质（三场景各一套）：mat 着色分支 / gain 曝光 / floor 光池外的底光 /
+   spec+shin 缎面高光 / refl+f0+blur 倒影（强度 / 菲涅耳 F0 / 模糊像素）/ ao 接触暗化 / shadow 影深 */
+const PED_LOOKS = {
+  wood:  { mat: 1, gain: 1.6,  floor: 0.05, spec: 0.14, shin: 26, refl: 1.4, f0: 0.05, blur: 5, ao: 0.70, shadow: 0.82 },
+  white: { mat: 2, gain: 0.72, floor: 0.05, spec: 0.03, shin: 8,  refl: 0.35, f0: 0.04, blur: 9, ao: 0.60, shadow: 0.80, color: [0.90, 0.91, 0.93] },
+  glass: { mat: 3, gain: 0.6,  floor: 0.0,  spec: 0.95, shin: 64, refl: 4.5, f0: 0.05, blur: 0, ao: 0.50, shadow: 0.70, color: [0.62, 0.78, 0.84] },
+};
+const isPedScene = () => state.bg === "wood" || state.bg === "white" || state.bg === "glass";
+/* 晶体顶点的模型系位置，与主通道 GL 变换逐项一致（光位/阴影框/接触点都按它算）：
+   主晶体 = 自转 × 缩放，不随 groupYaw 公转、不吃 pos/dropOff（glRender 给它的 uRot=R·Ry、uShift=0）；
+   附加晶体 = instXform（公转 + 自转 + 落桌补偿）。旧版直接取 p，主晶体带自转/缩放时包围盒会偏。 */
+function scInstPoint(it, p) {
+  if (!it.main) return instXform(it, p);
+  const q = rotYv(p, it.yaw || 0), k = it.scale == null ? 1 : it.scale;
+  return [q[0] * k, q[1] * k, q[2] * k];
+}
+/* 展馆光位（每帧一次）：台面系 = 模型系平移到台面顶（z=0）。
+   T 瞄准点 = 主晶体中心；Lw 世界系灯向；Lp 灯位；lampPv/lampAv 视空间的灯位/灯轴；
+   aoPts 每颗晶体的接触点；lvp 主灯的光空间矩阵（阴影图渲染与采样共用）。 */
+function scRigFor(project, insts) {
+  const ped = isPedScene();
+  if (!ped && !(state.museum && state.base === "matrix")) return null;
   const contact = scContact(project, insts);
+  const R = project.R, s = contact.s, P = pedParams();
+  const Rt = mT(R);
+  // 标本包围盒（模型系；台面顶 = 模型系 z = s）：定瞄准点与受影范围
+  let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9, bz1 = -1e9;
+  for (const it of insts) {
+    if (!it.geo) continue;
+    for (const p of it.geo.P) {
+      const q = scInstPoint(it, p);
+      if (q[0] < bx0) bx0 = q[0]; if (q[0] > bx1) bx1 = q[0];
+      if (q[1] < by0) by0 = q[1]; if (q[1] > by1) by1 = q[1];
+      if (q[2] > bz1) bz1 = q[2];
+    }
+  }
+  if (bx0 > bx1) { bx0 = bx1 = by0 = by1 = bz1 = 0; }
+  const h = Math.max(0.2, bz1 - s);                         // 标本在台面以上的高度
+  const T = [0, 0, -s];                                     // 模型系原点在台面系里的位置（= 光空间原点）
+  const Taim = [0, 0, 0.35 * h];                            // 瞄准点取 35% 高：光池落在标本脚下。瞄准晶体中心时锥轴落到标本身后
+  const Lw = [], Lp = [], lampPv = [], lampAv = [];
+  for (let i = 0; i < 3; i++) {
+    let w = unit(MW ? MW.dirs[i] : mv(Rt, LIGHTS[i].dir));    // 矿物页：世界系灯位；其余场合：相机上的灯
+    if (w[2] < 0.17) w = unit([w[0], w[1], 0.17]);           // 展台场景：灯不能低于台面上方 10°（补光在灯组里是"前下"）
+    Lw.push(w);
+    // 背板立着时灯不能躲到板后面：板高 60cm，后方的灯挂 30cm 高会被整块挡住——灯模藏进板里，光却还照得过来。
+    // 把这盏灯的灯距缩到板前（朝向不变，仍瞄准标本）
+    let dist = P.lampDist;
+    if (ped && state.backboard && w[1] > 0.05) dist = Math.max(P.lampDist * 0.35, Math.min(dist, (P.Dp * 0.92 - Taim[1]) / w[1]));
+    const p = [Taim[0] + w[0] * dist, Taim[1] + w[1] * dist, Taim[2] + w[2] * dist];
+    const pv = mv(R, p);
+    Lp.push(p);
+    lampPv.push([pv[0] + contact.P0[0], pv[1] + contact.P0[1], pv[2] + contact.P0[2]]);
+    lampAv.push(mv(R, [-w[0], -w[1], -w[2]]));
+  }
+  const aoPts = [];
+  for (const it of insts) {
+    if (!it.geo) continue;
+    let best = null, bz = 1e9;
+    for (const p of it.geo.P) {
+      const q = scInstPoint(it, p);
+      if (q[2] < bz) { bz = q[2]; best = q; }
+    }
+    if (best) aoPts.push([best[0], best[1], 0, 0.55 * it.geo.extent * (it.scale == null ? 1 : it.scale)]);
+  }
+  let lvp = null, soft = 0.022, bias = 0.03;
+  if (state.museShadow !== false && LIGHTS[0].inten > 0.001 && Lw[0][2] > 0.12) {
+    const d = Lw[0];
+    const up = Math.abs(d[2]) > 0.98 ? [0, 1, 0] : [0, 0, 1];
+    const sx = unit(cross(up, d)), sy = cross(d, sx);
+    // 光空间的 z 轴必须指向"离开灯"的方向（GL 眼空间约定：看的方向是 −z，深度朝 +z 递增）。
+    // 旧版第三行直接取 d（指向灯）：深度离灯越远反而越小，正交框的远近面整体错位——
+    // 台面上绝大部分受影点落到范围之外，被"范围外恒受光"放过，阴影图等于没画。
+    const nd = [-d[0], -d[1], -d[2]];
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+    const take = (q) => {       // q = 模型系坐标；光坐标 = 在 (sx, sy, nd) 上的投影（原点已在 T）；c = 离灯的距离
+      const a = dot(q, sx), b = dot(q, sy), c = dot(q, nd);
+      if (a < x0) x0 = a; if (a > x1) x1 = a;
+      if (b < y0) y0 = b; if (b > y1) y1 = b;
+      if (c < z0) z0 = c; if (c > z1) z1 = c;
+    };
+    for (const it of insts) {
+      if (!it.geo) continue;
+      for (const p of it.geo.P) take(scInstPoint(it, p));
+    }
+    if (state.base === "matrix") {          // 基岩丘也是遮挡体
+      const r = SC_MOUND.R * 1.12;
+      for (const x of [-r, r]) for (const y of [-r, r]) for (const z of [SC_MOUND.BASE + s, SC_MOUND.H * 1.15 + s]) take([x, y, z]);
+    }
+    // 受影面也要框进来。旧版只框遮挡体 + 0.55 倍余量：影长 = 高度 / tan(高度角)，低灯位下影子一伸出光框
+    // 就被"范围外恒受光"截平——影子只剩半截、边缘是一条直线
+    const reach = Math.min(h / d[2], ped ? 4 * P.W : 2.5 * SC_MOUND.R);
+    const dirX = -d[0] / d[2], dirY = -d[1] / d[2];          // 影子在台面上的走向（每单位高度）
+    for (const cx of [bx0, bx1]) for (const cy of [by0, by1]) {
+      for (const k of [0, 1]) {
+        let x = cx + dirX * reach * k, y = cy + dirY * reach * k;
+        if (ped) { x = clamp(x, -P.W, P.W); y = clamp(y, -P.Dp, P.Dp); }   // 台面之外没有受影面
+        take([x, y, s]);
+      }
+    }
+    if (ped && state.backboard && d[1] < -1e-3) {           // 灯从前方来：背板正面也接影子
+      const top = clamp(h - (P.Dp - by1) * d[2] / -d[1], 0, P.BH);
+      for (const x of [bx0, bx1]) for (const z of [0, top]) take([x, P.Dp, s + z]);
+    }
+    const mw = Math.max(x1 - x0, y1 - y0, 1e-3), pad = 0.06 * mw;
+    lvp = m4mul(m4ortho(x0 - pad, x1 + pad, y0 - pad, y1 + pad, z0 - pad, z1 + pad), m4lightView(sx, sy, nd, T));
+    // 半影按真实厘米定（约 1.2cm）：光框越大每个纹素覆盖的世界越大，换算回纹素坐标
+    soft = clamp((1.2 / P.cm) / mw, 0.006, 0.05);
+    bias = 1.5 * mw / SHADOW_SIZE;                         // 法线推开量 ≈ 1.5 个阴影纹素
+  }
+  return { contact, P, s, T, Taim, h, Lw, Lp, lampPv, lampAv, aoPts, lvp, soft, bias, isPed: ped };
+}
+function scRigUniforms(rig) {
+  const P = rig.P;
+  const ref = 1.30;      // 权重基准 = 灯组主灯强度的中位（各灯组 1.06–1.90）。旧版按 LIGHTS[0].inten 归一：
+  //                      换灯组只换色温、台面亮度纹丝不动；现在灯组之间有明暗差，与晶体的观感一致
+  const W = [], Ws = [];
+  for (let i = 0; i < 3; i++) {
+    const L = LIGHTS[i];
+    W.push(L.col[0] * L.inten / ref, L.col[1] * L.inten / ref, L.col[2] * L.inten / ref);
+    Ws.push(L.inten * L.spec / ref);
+  }
+  gl.uniform3fv(scUni.uLampP, new Float32Array(rig.lampPv.flat()));
+  gl.uniform3fv(scUni.uLampA, new Float32Array(rig.lampAv.flat()));
+  gl.uniform3fv(scUni.uLampW, new Float32Array(W));
+  gl.uniform1fv(scUni.uLampWs, new Float32Array(Ws));
+  gl.uniform1f(scUni.uLampD, P.lampDist);
+  gl.uniform2f(scUni.uCone, Math.cos(16 * Math.PI / 180), Math.cos(34 * Math.PI / 180));
+  gl.uniform1f(scUni.uCm, P.cm);
+  gl.uniform4f(scUni.uPed, P.W, P.Dp, P.TH, SC_MOUND.H);   // w = 围岩丘高（基岩材质按高度压暗丘脚）
+  const ao = [];
+  for (let i = 0; i < 6; i++) ao.push(...(rig.aoPts[i] || [0, 0, 0, 0]));
+  gl.uniform4fv(scUni.uAOP, new Float32Array(ao));
+  gl.uniform1f(scUni.uShadowSoft, rig.soft);
+  gl.uniform1f(scUni.uShadowBias, rig.bias);
+  gl.uniform2f(scUni.uRes, glc.width, glc.height);
+  const shadow = !!(rig.lvp && scShadowTex);
+  if (shadow) gl.uniformMatrix4fv(scUni.uLVP, false, new Float32Array(rig.lvp));
+  if (scShadowTex) scBindTex(1, scShadowTex);
+  if (scReflTex) scBindTex(2, scReflTex);
+  if (scNoiseTex) scBindTex(3, scNoiseTex);
+  return { shadow, refl: !!(scReflTex && state.museRefl !== false) };
+}
+const colMajorM = (M) => new Float32Array([M[0][0], M[1][0], M[2][0], M[0][1], M[1][1], M[2][1], M[0][2], M[1][2], M[2][2]]);
+/* 场景缓冲（8 float：位置/法线/uv）三个属性一次绑好；关掉位置 3（晶体程序的面心属性，
+   留着它 enabled 会让某些驱动在画场景缓冲时报"顶点属性越界"、整次 draw 被丢） */
+function scBindSceneBuf(buf) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  const S = SC_STRIDE * 4;
+  if (gl.disable) gl.disableVertexAttribArray(3);
+  gl.enableVertexAttribArray(scAttr.aPos); gl.vertexAttribPointer(scAttr.aPos, 3, gl.FLOAT, false, S, 0);
+  gl.enableVertexAttribArray(scAttr.aNrm); gl.vertexAttribPointer(scAttr.aNrm, 3, gl.FLOAT, false, S, 12);
+  gl.enableVertexAttribArray(scAttr.aUV);  gl.vertexAttribPointer(scAttr.aUV, 2, gl.FLOAT, false, S, 24);
+}
+/* ── 近平面裁剪（CPU，每帧）──
+   台面有一角伸到相机背后。三种做法的实测结论：
+     · 顶点着色器把深度夹到 0.4（旧版，配 w=1）：画得出来，但 varying 没有透视校正，
+       又大又斜的台面上片元坐标全是错值；
+     · 配 w = 夹过的 z：被硬拉到近处的那个顶点在插值里占极大权重，整张面的坐标被它带歪；
+     · 交 GPU 按 w<0 裁：本机 WebGL 后端（ANGLE/D3D）把整个台面裁成一条斜带，不可依赖。
+   所以每帧在 CPU 上按近平面把网格切干净：切完的顶点都在相机前方，w = z 精确，插值处处透视校正。
+   网格只有几十到几千个顶点，代价可以忽略；整个网格都在前方时原缓冲直接画，零开销。 */
+const SC_SRC = new Map();                    // 场景顶点缓冲 → 它的源数组（裁剪要读顶点）
+const SC_NEAR = 0.42;                        // CPU 裁剪平面：略高于着色器的深度下限 0.4（切出的顶点 w = z 精确）
+let scClipBuf = null, scClipOut = null;
+let scClipVZ = new Float32Array(4096);       // 每顶点视深度缓存
+function scClipNear(src, R, shift, zn) {
+  const S = SC_STRIDE, count = src.length / S;
+  if (scClipVZ.length < count) scClipVZ = new Float32Array(count + 1024);
+  let anyOut = false, allOut = true;
+  for (let i = 0; i < count; i++) {
+    const o = i * S;
+    const z = GL_DIST - (R[2][0] * src[o] + R[2][1] * src[o + 1] + R[2][2] * src[o + 2] + shift[2]);   // 视位置 z = R 第 3 行·p + shift
+    scClipVZ[i] = z;
+    if (z < zn) anyOut = true; else allOut = false;
+  }
+  if (!anyOut) return null;                  // 全在相机前方：直接画原缓冲
+  if (allOut) return { data: src, count: 0 };
+  // 每个输入三角形最多切出 6 个顶点（四边形 fan 成两个三角形）：按 2 倍精确分配。
+  // 旧版只多留 256 个顶点——基岩网格上千顶点、相机凑近时大部分三角形都跨近平面，
+  // TypedArray 越界写入被静默丢弃，后面的三角形整体错位
+  if (!scClipOut || scClipOut.length < 2 * count * S) scClipOut = new Float32Array(2 * count * S);
+  const out = scClipOut;
+  let n = 0;
+  for (let t = 0; t + 2 < count; t += 3) {
+    const z0 = scClipVZ[t], z1 = scClipVZ[t + 1], z2 = scClipVZ[t + 2];
+    if (z0 >= zn && z1 >= zn && z2 >= zn) { out.set(src.subarray(t * S, (t + 3) * S), n); n += 3 * S; continue; }
+    if (z0 < zn && z1 < zn && z2 < zn) continue;
+    // 单平面多边形裁剪（保留 z ≥ zn）：三角形 → 3 或 4 个顶点，属性沿棱线性插值（三维里沿棱是线性的）
+    let m = 0;
+    for (let e = 0; e < 3; e++) {
+      const a = t + e, b = t + (e + 1) % 3, za = scClipVZ[a], zb = scClipVZ[b];
+      const ina = za >= zn, inb = zb >= zn;
+      if (ina) { out.set(src.subarray(a * S, a * S + S), n + m * S); m++; }
+      if (ina !== inb) {
+        const k = (zn - za) / (zb - za), oa = a * S, ob = b * S, od = n + m * S;
+        for (let c = 0; c < S; c++) out[od + c] = src[oa + c] + (src[ob + c] - src[oa + c]) * k;
+        m++;
+      }
+    }
+    if (m === 4) {                           // 四边形 v0 v1 v2 v3 → (v0,v1,v2) + (v0,v2,v3)，绕序不变（展台开着背面剔除）
+      const o = n;
+      out.copyWithin(o + 5 * S, o + 3 * S, o + 4 * S);   // v3 → 5
+      out.copyWithin(o + 4 * S, o + 2 * S, o + 3 * S);   // v2 → 4
+      out.copyWithin(o + 3 * S, o, o + S);               // v0 → 3
+      n += 6 * S;
+    } else n += m * S;
+  }
+  return { data: out.subarray(0, n), count: n / S };
+}
+/* 画一个场景网格：先按近平面裁剪（台面/背板/基岩/灯模都可能伸到相机背后），再 drawArrays */
+function scDrawClipped(buf, R, shift, zn) {
+  const src = SC_SRC.get(buf);
+  if (!src) return 0;
+  const r = scClipNear(src, R, shift, zn);
+  let count = src.length / SC_STRIDE;
+  if (r === null) scBindSceneBuf(buf);
+  else {
+    if (!r.count) return 0;
+    if (!scClipBuf) scClipBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, scClipBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, r.data, gl.DYNAMIC_DRAW);
+    scBindSceneBuf(scClipBuf);
+    count = r.count;
+  }
+  gl.drawArrays(gl.TRIANGLES, 0, count);
+  return count;
+}
+function scCommonUniforms(project, opts, zn, zf, lit) {
   const B = BACKGROUNDS[state.bg] || BACKGROUNDS.paper;
-  const paperMode = state.bg === "paper";               // paper 大桌面已退役（2D 兜底保留）
-  // 3D 展台场景（wood/white/glass）：博物馆式小方台随晶体一起转；black=全黑悬浮无台
-  const TABLE3D = { wood: 1, white: 1, glass: 1 };
   gl.useProgram(scProg);
   gl.uniform1f(scUni.uDist, GL_DIST);
   gl.uniform1f(scUni.uFoc, 3.05 * opts.scale * Math.min(opts.vw, opts.vh) * 0.5);
   gl.uniform1f(scUni.uCx, project.cx); gl.uniform1f(scUni.uCy, project.cy);
   gl.uniform1f(scUni.uVw, opts.vw); gl.uniform1f(scUni.uVh, opts.vh);
   gl.uniform1f(scUni.uZn, zn); gl.uniform1f(scUni.uZf, zf);
-  gl.uniform3fv(scUni.uLigDir, litArrays.dir);
-  gl.uniform3fv(scUni.uLigCol, litArrays.col);
-  gl.uniform3fv(scUni.uLigInt, litArrays.int);
+  gl.uniform3fv(scUni.uLigDir, lit.dir);
+  gl.uniform3fv(scUni.uLigCol, lit.col);
+  gl.uniform3fv(scUni.uLigInt, lit.int);
   gl.uniform1f(scUni.uAmbK, B.amb);
   gl.uniform3fv(scUni.uAmbT, B.ambT);
   gl.uniform1f(scUni.uExpo, EXPO);
   gl.uniform1f(scUni.uKeyExpo, KEY_EXPO);
   gl.uniform1f(scUni.uFillGain, FILL_GAIN);
-  const bindAttr = (buf) => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    const S = SC_STRIDE * 4;
-    gl.enableVertexAttribArray(scAttr.aPos); gl.vertexAttribPointer(scAttr.aPos, 3, gl.FLOAT, false, S, 0);
-    gl.enableVertexAttribArray(scAttr.aNrm); gl.vertexAttribPointer(scAttr.aNrm, 3, gl.FLOAT, false, S, 12);
-    gl.enableVertexAttribArray(scAttr.aUV);  gl.vertexAttribPointer(scAttr.aUV, 2, gl.FLOAT, false, S, 24);
-  };
+}
+/* 预通道（在台面/晶体之前）：① 阴影图 ② 倒影图。
+   顶点缓冲用预通道自己的 scVBO2：主通道靠 GL_UP_KEY 记"缓冲里现在是谁"来跳过重传，
+   预通道若借用同一个缓冲，每帧都会把主通道的缓存搅乱。 */
+function scPrePass(rig, project, opts, insts, zn, zf, lit, M) {
+  if (!rig || !scShProg || !scTargets(opts)) return;
+  const R = project.R;
+  if (rig.lvp && scShadowFBO) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, scShadowFBO);
+    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+    gl.clearDepth(1);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(scShProg);
+    gl.uniformMatrix4fv(scShUni.uLVP, false, new Float32Array(rig.lvp));
+    gl.uniform1f(scShUni.uScale, 1);
+    if (gl.colorMask) gl.colorMask(false, false, false, false);
+    if (gl.disable) for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
+    if (state.base === "matrix" && scMatrixN) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, voidSpecimen() ? scMatrixNRBuf : scMatrixBuf);
+      gl.enableVertexAttribArray(scShUni.aPos);
+      gl.vertexAttribPointer(scShUni.aPos, 3, gl.FLOAT, false, SC_STRIDE * 4, 0);
+      gl.uniformMatrix3fv(scShUni.uRot, false, new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]));
+      gl.uniform3fv(scShUni.uShift, new Float32Array([0, 0, -rig.s]));   // 基岩网格在台面系；光矩阵也定义在台面系
+      gl.drawArrays(gl.TRIANGLES, 0, voidSpecimen() ? scMatrixNRN : scMatrixN);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, scVBO2);
+    gl.enableVertexAttribArray(scShUni.aPos);
+    gl.vertexAttribPointer(scShUni.aPos, 3, gl.FLOAT, false, GL_STRIDE * 4, 0);
+    for (const it of insts) {
+      if (!it.geo || !it.geo.faces.length) continue;
+      const d = glInstData(it);
+      if (!d.data.length) continue;
+      if (scUpKey2 !== d.bk) { gl.bufferData(gl.ARRAY_BUFFER, d.data, gl.DYNAMIC_DRAW); scUpKey2 = d.bk; }
+      // 阴影图建在台面系（= 模型系平移 −s），不乘相机旋转。变换必须与主通道逐项一致：
+      // 主晶体 uRot=Ry（不随 groupYaw 公转、uShift=0），附加晶体 uRot=RyG·Ry、uShift=RyG·shift。
+      // 旧版对主晶体也乘了 RyG：groupYaw≠0 时影子与本体错位（矿物页 groupYaw 恒为 0 才没暴露）
+      const xf = glInstXform(it, R);
+      gl.uniformMatrix3fv(scShUni.uRot, false, colMajorM(it.main ? xf.Ry : mm3(xf.RyG, xf.Ry)));
+      const ms = it.main ? [0, 0, 0] : mv(xf.RyG, xf.shift);
+      gl.uniform3fv(scShUni.uShift, new Float32Array([ms[0], ms[1], ms[2] - rig.s]));   // 模型系 → 台面系：z 减 s
+      gl.uniform1f(scShUni.uScale, it.scale == null ? 1 : it.scale);
+      gl.drawArrays(gl.TRIANGLES, 0, d.data.length / GL_STRIDE);
+    }
+    if (gl.colorMask) gl.colorMask(true, true, true, true);
+  }
+  if (rig.isPed && state.museRefl !== false && scReflFBO) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, scReflFBO);
+    gl.viewport(0, 0, scReflW, scReflH);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearDepth(1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    scBindTex(2, null);        // 正在渲染的纹理不能挂在采样器上：WebGL 判反馈环，整次 draw 被丢
+    const S = [[1, 0, 0], [0, 1, 0], [0, 0, -1]];       // 关于台面顶（模型系 z = s）的镜像
+    const RS = mm3(R, S), c = mv(R, [0, 0, 2 * rig.s]);
+    let lo = 1e9, hi = -1e9;
+    for (const it of insts) {
+      if (!it.geo) continue;
+      for (const p of it.geo.P) {
+        const w = mv(RS, scInstPoint(it, p));
+        const z = GL_DIST - (w[2] + c[2]);
+        if (z < lo) lo = z; if (z > hi) hi = z;
+      }
+    }
+    const zn2 = Math.max(0.4, Math.min(zn, lo - 1)), zf2 = Math.max(zf, hi + 1);
+    if (state.base === "matrix" && scMatrixN) {
+      scCommonUniforms(project, opts, zn2, zf2, lit);
+      // 射灯 uniform（uLampP/A/W…）沿用上一帧主通道的值：这里不能调 scRigUniforms——它会把正在渲染的
+      // 倒影纹理重新挂回采样器，形成反馈环。相机静止时逐帧相同，转动时倒影里的基岩晚一帧，看不出来。
+      gl.uniform1f(scUni.uMat, 5); gl.uniform1f(scUni.uEmit, 0); gl.uniform1f(scUni.uShadowK, 0); gl.uniform1f(scUni.uReflK, 0);
+      gl.uniform1f(scUni.uHasTex, 0); gl.uniform1f(scUni.uWood, 0); gl.uniform1f(scUni.uAlpha, 1);
+      gl.uniform3fv(scUni.uColor, new Float32Array(state.matrixCol || [0.45, 0.50, 0.44]));
+      gl.uniform1f(scUni.uSpec, 0.03); gl.uniform1f(scUni.uShin, 4);
+      gl.uniformMatrix3fv(scUni.uRot, false, colMajorM(RS));
+      gl.uniform3fv(scUni.uShift, new Float32Array(rig.contact.P0));
+      scDrawClipped(voidSpecimen() ? scMatrixNRBuf : scMatrixBuf, RS, rig.contact.P0, SC_NEAR);
+    }
+    gl.useProgram(glProg);
+    glFrameUniforms(project, opts, zn2, zf2, lit);
+    gl.bindBuffer(gl.ARRAY_BUFFER, scVBO2);
+    const S12 = GL_STRIDE * 4;
+    gl.enableVertexAttribArray(glAttr.aPos); gl.vertexAttribPointer(glAttr.aPos, 3, gl.FLOAT, false, S12, 0);
+    gl.enableVertexAttribArray(glAttr.aNrm); gl.vertexAttribPointer(glAttr.aNrm, 3, gl.FLOAT, false, S12, 12);
+    gl.enableVertexAttribArray(glAttr.aCol); gl.vertexAttribPointer(glAttr.aCol, 3, gl.FLOAT, false, S12, 24);
+    gl.enableVertexAttribArray(glAttr.aCen); gl.vertexAttribPointer(glAttr.aCen, 3, gl.FLOAT, false, S12, 36);
+    for (const it of insts) {
+      if (!it.geo || !it.geo.faces.length) continue;
+      const d = glInstData(it);
+      if (!d.data.length) continue;
+      if (scUpKey2 !== d.bk) { gl.bufferData(gl.ARRAY_BUFFER, d.data, gl.DYNAMIC_DRAW); scUpKey2 = d.bk; }
+      const xf = glInstXform(it, R);
+      // 镜像：w' = R·S·(实例变换)(p) + R·(0,0,2s)；S 与绕 z 的 RyG 可交换，所以 uRot = Rt·S
+      gl.uniformMatrix3fv(glUni.uRot, false, colMajorM(mm3(xf.Rt, S)));
+      const ms = mv(mm3(mm3(R, xf.RyG), S), xf.shift);
+      gl.uniform3fv(glUni.uShift, new Float32Array(it.main ? c : [ms[0] + c[0], ms[1] + c[1], ms[2] + c[2]]));
+      gl.uniform1f(glUni.uScale, it.scale == null ? 1 : it.scale);
+      glInstMaterial(it, M);
+      gl.drawArrays(gl.TRIANGLES, 0, d.data.length / GL_STRIDE);
+    }
+    scBindTex(2, scReflTex);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, glc.width, glc.height);
+}
+/* 射灯模型 + 灯口光晕：钉在世界系灯位（随展台一起转），灯口指向标本 */
+function scDrawLamps(rig, project) {
+  const R = project.R, k = rig.P.lamp;
+  gl.uniform1f(scUni.uHasTex, 0); gl.uniform1f(scUni.uMat, 4);
+  gl.uniform1f(scUni.uReflK, 0); gl.uniform1f(scUni.uShadowK, 0); gl.uniform1f(scUni.uAlpha, 1);
+  const on = [];
+  for (let i = 0; i < 3; i++) {
+    if (state.lampOn[i] === false || LIGHTS[i].inten <= 0.0005) continue;   // 关掉的灯不画（强度也已置零）
+    const d = rig.Lw[i];
+    const z2 = [-d[0], -d[1], -d[2]];                    // 灯口朝向（指向标本）
+    const up = Math.abs(z2[2]) > 0.93 ? [1, 0, 0] : [0, 0, 1];
+    const x2 = unit(cross(up, z2)), y2 = cross(z2, x2);
+    const M = [[x2[0] * k, y2[0] * k, z2[0] * k], [x2[1] * k, y2[1] * k, z2[1] * k], [x2[2] * k, y2[2] * k, z2[2] * k]];
+    const RM = mm3(R, M);
+    gl.uniformMatrix3fv(scUni.uRot, false, colMajorM(RM));
+    gl.uniform3fv(scUni.uShift, new Float32Array(rig.lampPv[i]));
+    gl.uniform3fv(scUni.uColor, new Float32Array(i === 0 ? [0.07, 0.07, 0.08] : [0.06, 0.062, 0.07]));
+    gl.uniform1f(scUni.uSpec, 0.6); gl.uniform1f(scUni.uShin, 40); gl.uniform1f(scUni.uEmit, 0);
+    scDrawClipped(scLampBuf, RM, rig.lampPv[i], SC_NEAR);
+    on.push(i);
+  }
+  if (on.length && scGlowN) {
+    gl.uniform1f(scUni.uMat, 6);
+    if (gl.blendFunc) gl.blendFunc(gl.ONE, gl.ONE);      // 加法混合：光是"叠上去"的
+    if (gl.depthMask) gl.depthMask(false);
+    const g = 1.7 * k, GS = [[g, 0, 0], [0, g, 0], [0, 0, g]];
+    gl.uniformMatrix3fv(scUni.uRot, false, new Float32Array([g, 0, 0, 0, g, 0, 0, 0, g]));
+    gl.uniform1f(scUni.uEmit, 0.55);
+    for (const i of on) {
+      gl.uniform3fv(scUni.uShift, new Float32Array(rig.lampPv[i]));
+      const L = LIGHTS[i], m = Math.max(L.col[0], L.col[1], L.col[2]) || 1;
+      gl.uniform3fv(scUni.uColor, new Float32Array([L.col[0] / m, L.col[1] / m, L.col[2] / m]));
+      scDrawClipped(scGlowBuf, GS, rig.lampPv[i], SC_NEAR);
+    }
+    if (gl.depthMask) gl.depthMask(true);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1f(scUni.uEmit, 0);
+  }
+}
+/* 场景绘制入口（在晶体之前调用，共享深度缓冲）。zn/zf 由 glRender 统一算好传入；
+   rig = 展馆光位（展台场景 / 矿物页基岩），null 时走纯老路径（纸面 / 造型台）。 */
+function glSceneDraw(project, opts, insts, zn, zf, litArrays, rig) {
+  if (!glSceneInit()) return false;
+  const contact = rig ? rig.contact : scContact(project, insts);
+  const paperMode = state.bg === "paper";               // paper 大桌面已退役（2D 兜底保留）
+  const isPed = isPedScene();
+  scCommonUniforms(project, opts, zn, zf, litArrays);
   // 台面整体 = 先预倾 SC_PRE 再随晶体转 R（uRot 列主上传，与晶体同一套约定）
-  const Rsc = mm3(project.R, SC_PRE);
-  const colMajor = (M) => new Float32Array([M[0][0], M[1][0], M[2][0], M[0][1], M[1][1], M[2][1], M[0][2], M[1][2], M[2][2]]);
-  gl.uniformMatrix3fv(scUni.uRot, false, colMajor(Rsc));
+  gl.uniformMatrix3fv(scUni.uRot, false, colMajorM(mm3(project.R, SC_PRE)));
   gl.uniform3fv(scUni.uShift, new Float32Array(contact.P0));
   gl.uniform1f(scUni.uAlpha, 1); gl.uniform1f(scUni.uHasTex, 0);
   gl.uniform1f(scUni.uWood, 0);
-  if (TABLE3D[state.bg] && (scPedN || scPedBackN)) {
-    // 展台质感（大英博物馆风：深色哑光实木 / 哑光白 / 亚克力玻璃半透明）
-    const looks = {
-      wood:  { c: [0.24, 0.16, 0.10], spec: 0.10, shin: 12, alpha: 1 },
-      white: { c: [0.90, 0.91, 0.93], spec: 0.05, shin: 6,  alpha: 1 },
-      glass: { c: [0.72, 0.78, 0.82], spec: 0.55, shin: 64, alpha: 0.45 },
-    }[state.bg];
-    gl.uniform3fv(scUni.uColor, new Float32Array(looks.c));
-    gl.uniform1f(scUni.uSpec, looks.spec); gl.uniform1f(scUni.uShin, looks.shin);
-    gl.uniform1f(scUni.uAlpha, looks.alpha);
-    // 标本尺寸变化（换产地/组合）→ 按新比例尺重建展台 buffer（顶点少，重建便宜）
+  gl.uniform1f(scUni.uMat, 0); gl.uniform1f(scUni.uEmit, 0); gl.uniform1f(scUni.uShadowK, 0); gl.uniform1f(scUni.uReflK, 0);
+  let hasShadow = false, hasRefl = false;
+  if (rig) { const t = scRigUniforms(rig); hasShadow = t.shadow; hasRefl = t.refl; }
+  if (isPed && (scPedN || scPedBackN)) {
+    const L = PED_LOOKS[state.bg];
+    gl.uniform3fv(scUni.uColor, new Float32Array(L.color || [1, 1, 1]));
+    gl.uniform1f(scUni.uSpec, L.spec); gl.uniform1f(scUni.uShin, L.shin);
+    gl.uniform1f(scUni.uMat, L.mat); gl.uniform1f(scUni.uGain, L.gain); gl.uniform1f(scUni.uFloor, L.floor);
+    gl.uniform1f(scUni.uReflK, hasRefl ? L.refl : 0); gl.uniform1f(scUni.uF0, L.f0); gl.uniform1f(scUni.uBlur, L.blur);
+    gl.uniform1f(scUni.uAO, L.ao); gl.uniform1f(scUni.uShadowK, hasShadow ? L.shadow : 0);
+    gl.uniform1f(scUni.uAlpha, 1);
+    // 标本尺寸 / 台面尺寸 / 灯距变化 → 按新比例尺重建展台 buffer（顶点少，重建便宜）
     const P = pedParams(), key = [P.W, P.Dp, P.TH, P.BH, P.BT].map(x => x.toFixed(3)).join("|");
     if (key !== scPedKey) {
       scPedKey = key;
@@ -2973,85 +3804,65 @@ function glSceneDraw(project, opts, insts, zn, zf, litArrays) {
       gl.bindBuffer(gl.ARRAY_BUFFER, scPedBackBuf);
       gl.bufferData(gl.ARRAY_BUFFER, pedBack, gl.DYNAMIC_DRAW);
       scPedBackN = pedBack.length / SC_STRIDE;
+      SC_SRC.set(scPedBuf, ped); SC_SRC.set(scPedBackBuf, pedBack);
     }
-    const drawPed = (buf, n) => { bindAttr(buf); gl.drawArrays(gl.TRIANGLES, 0, n); };
-    // 背面剔除：标准长方体外法线绕序后，玻璃半透明只画外面（不叠内面变浑）；
-    // 晶体有 two-sided 面不能全局开，画完展台立刻关
+    // 背面剔除：标准长方体外法线绕序后，半透明材质只画外面；晶体有 two-sided 面不能全局开，
+    // 画完展台立刻关
     if (gl.enable) gl.enable(gl.CULL_FACE);
-    drawPed(state.backboard ? scPedBackBuf : scPedBuf, state.backboard ? scPedBackN : scPedN);
+    scDrawClipped(state.backboard ? scPedBackBuf : scPedBuf, mm3(project.R, SC_PRE), contact.P0, SC_NEAR);
     if (gl.disable) gl.disable(gl.CULL_FACE);
-    gl.uniform1f(scUni.uAlpha, 1);
+    gl.uniform1f(scUni.uReflK, 0); gl.uniform1f(scUni.uShadowK, 0); gl.uniform1f(scUni.uMat, 0);
   }
   if (paperMode && scPaperN) {
     const tex = scTexture();
     gl.uniform1f(scUni.uHasTex, tex ? 1 : 0);
     gl.uniform3fv(scUni.uColor, new Float32Array(tex ? [1, 1, 1] : [0.95, 0.93, 0.88]));
     gl.uniform1f(scUni.uSpec, 0.04); gl.uniform1f(scUni.uShin, 4);
-    bindAttr(scPaperBuf);
+    scBindSceneBuf(scPaperBuf);
     gl.drawArrays(gl.TRIANGLES, 0, scPaperN);
   }
-  // 泥灰岩基岩：产地组合 setup.base = "matrix" 时，画在纸面上方，
+  // 泥灰岩基岩：产地组合 setup.base = "matrix" 时，画在台面上方，
   // 晶体底部（台面平面）正好埋进丘里约 0.30——"从基质里长出来"的观感
   if (state.base === "matrix" && scMatrixN) {
     const nr = voidSpecimen();                    // 黑底标本照：无垂边版本
-    gl.uniform1f(scUni.uHasTex, 0);
+    const rockMat = !!rig;                        // 有展馆光位就有射灯材质（uMat=5）：展台场景与黑底标本照同一套灯、同一张阴影图
+    gl.uniform1f(scUni.uHasTex, 0); gl.uniform1f(scUni.uMat, rockMat ? 5 : 0); gl.uniform1f(scUni.uReflK, 0); gl.uniform1f(scUni.uAlpha, 1);
     const mc = state.matrixCol || [0.45, 0.50, 0.44];
     gl.uniform3fv(scUni.uColor, new Float32Array(mc));
     gl.uniform1f(scUni.uSpec, 0.03); gl.uniform1f(scUni.uShin, 4);
-    bindAttr(nr ? scMatrixNRBuf : scMatrixBuf);
-    gl.drawArrays(gl.TRIANGLES, 0, nr ? scMatrixNRN : scMatrixN);
+    gl.uniform1f(scUni.uShadowK, hasShadow ? 0.75 : 0);   // 基岩也接主灯的影子
+    scDrawClipped(nr ? scMatrixNRBuf : scMatrixBuf, mm3(project.R, SC_PRE), contact.P0, SC_NEAR);
+    gl.uniform1f(scUni.uShadowK, 0); gl.uniform1f(scUni.uMat, 0);
   }
   // 接触阴影：扇面顶点已是世界坐标 → uRot 单位阵、uShift 归零，直接画
+  // （wood/bench 虽也是 3D 台面，但旧版用户点名不要那条"凸包黑扇面"：fan 只属于纸面；
+  //   展台的影子现在是预通道里的真阴影图，边缘是软的、影里还留着底光）
   const fan = (state.base === "matrix" || !paperMode) ? null : scShadowFan(contact, project, insts);
-  // （wood/bench 虽也是 3D 台面，但用户点名不要投影黑影：fan 只属于纸面）
   // matrix 基岩时跳过接触阴影：扇面在台面上、被圆丘整个盖住，画了也看不见
   if (fan && fan.length <= 4096 * 4 && gl.bufferSubData) {
-    gl.uniformMatrix3fv(scUni.uRot, false, colMajor([[1, 0, 0], [0, 1, 0], [0, 0, 1]]));
+    gl.uniformMatrix3fv(scUni.uRot, false, colMajorM([[1, 0, 0], [0, 1, 0], [0, 0, 1]]));
     gl.uniform3fv(scUni.uShift, new Float32Array([0, 0, 0]));
     gl.uniform3fv(scUni.uColor, new Float32Array([0.05, 0.05, 0.08]));
     gl.uniform1f(scUni.uAlpha, 0.30); gl.uniform1f(scUni.uHasTex, 0); gl.uniform1f(scUni.uSpec, 0);
-    bindAttr(scShadowBuf);
+    gl.bindBuffer(gl.ARRAY_BUFFER, scShadowBuf);
+    gl.enableVertexAttribArray(scAttr.aPos); gl.vertexAttribPointer(scAttr.aPos, 3, gl.FLOAT, false, SC_STRIDE * 4, 0);
+    gl.enableVertexAttribArray(scAttr.aNrm); gl.vertexAttribPointer(scAttr.aNrm, 3, gl.FLOAT, false, SC_STRIDE * 4, 12);
+    gl.enableVertexAttribArray(scAttr.aUV); gl.vertexAttribPointer(scAttr.aUV, 2, gl.FLOAT, false, SC_STRIDE * 4, 24);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, fan);
     if (gl.depthMask) gl.depthMask(false);            // 阴影不写深度：后面的晶体照样通过深度测试
     gl.drawArrays(gl.TRIANGLES, 0, fan.length / SC_STRIDE);
     if (gl.depthMask) gl.depthMask(true);
   }
-  // 灯具建模（用户："灯具建模化"）：主光/轮廓光/补光三盏射灯画在光位，朝向标本；
-  // 开关关掉的灯不画（强度也已置零）。lightVis 总开关控制显隐。
-  if (state.lightVis && scLampN) {
-    const P = pedParams();
-    for (let i = 0; i < 3; i++) {
-      if (!state.lampOn[i]) continue;
-      const d = LIGHTS[i].dir || LIGHT_V;                 // 主光 dir=null 由滑杆给 LIGHT_V
-      const w = mv(project.R, [d[0] * P.lampDist, d[1] * P.lampDist, d[2] * P.lampDist]);
-      // 局部 +z（灯口）→ 世界 -d：构造正交基，列即新轴
-      const z2 = [-d[0], -d[1], -d[2]];
-      let up = Math.abs(z2[1]) > 0.93 ? [1, 0, 0] : [0, 1, 0];
-      const x2 = unit(cross(up, z2)), y2 = cross(z2, x2);
-      const M = [[x2[0], y2[0], z2[0]], [x2[1], y2[1], z2[1]], [x2[2], y2[2], z2[2]]];
-      gl.uniformMatrix3fv(scUni.uRot, false, new Float32Array(
-        [M[0][0], M[1][0], M[2][0], M[0][1], M[1][1], M[2][1], M[0][2], M[1][2], M[2][2]]));
-      // 相机系合成：Rc = R · M（灯随场景刚体转）
-      const Rc = mm3(project.R, M);
-      gl.uniformMatrix3fv(scUni.uRot, false, new Float32Array(
-        [Rc[0][0], Rc[1][0], Rc[2][0], Rc[0][1], Rc[1][1], Rc[2][1], Rc[0][2], Rc[1][2], Rc[2][2]]));
-      gl.uniform3fv(scUni.uShift, new Float32Array(w));
-      gl.uniform1f(scUni.uHasTex, 0); gl.uniform1f(scUni.uWood, 0);
-      gl.uniform3fv(scUni.uColor, new Float32Array(i === 0 ? [0.30, 0.30, 0.33] : [0.24, 0.25, 0.28]));
-      gl.uniform1f(scUni.uSpec, 0.5); gl.uniform1f(scUni.uShin, 40);
-      gl.uniform1f(scUni.uAlpha, 1);
-      bindAttr(scLampBuf);
-      gl.drawArrays(gl.TRIANGLES, 0, scLampN);
-    }
-  }
+  // 灯具：主光/轮廓光/补光三盏射灯画在各自的世界系灯位，朝向标本；lightVis 总开关控制显隐
+  if (rig && state.lightVis && scLampN) scDrawLamps(rig, project);
   return true;
 }
-/* 深度范围要把台面裙板也包进来（晶体算出的范围不包含场景网格，会把桌子裁掉） */
-function scBoundsPts(project, insts) {
-  const contact = scContact(project, insts);
+/* 深度范围要把台面（及灯距范围内的射灯）也包进来（晶体算出的范围不包含场景网格，会把它们裁掉） */
+function scBoundsPts(project, insts, rig) {
+  const contact = rig ? rig.contact : scContact(project, insts);
   // 深度包围必须罩住实际要画的场景几何：1×2 米大台的世界尺寸远超旧桌面常数，
   // 用旧值会把大台裁到远裁剪面外——画面上"台子整个消失"（用户实测）。
-  const isPed = state.bg === "wood" || state.bg === "white" || state.bg === "glass";
+  const isPed = isPedScene();
   const P = isPed ? pedParams() : null;
   const T = P ? P.W + 2 : 4.6;
   const Dp = P ? P.Dp + 2 : 4.6;
@@ -3063,9 +3874,17 @@ function scBoundsPts(project, insts) {
     const w = mv(project.R, m);
     out.push([w[0] + contact.P0[0], w[1] + contact.P0[1], w[2] + contact.P0[2]]);
   }
+  // 射灯在灯距那么远的地方（默认 70cm）：不包进来的话灯模会被远裁剪面整个裁掉——
+  // 和当年"大台整个消失"是同一类 bug，只是这次轮到灯
+  if (rig) {
+    const e = 6.5 * rig.P.lamp;
+    for (const p of rig.Lp) for (const dx of [-e, e]) for (const dy of [-e, e]) for (const dz of [-e, e]) {
+      const w = mv(project.R, [p[0] + dx, p[1] + dy, p[2] + dz]);
+      out.push([w[0] + contact.P0[0], w[1] + contact.P0[1], w[2] + contact.P0[2]]);
+    }
+  }
   return out;
 }
-
 /* 画晶体本体（不含坐标轴）。M.alpha 不在这里用——通透度由 paint() 整体合成。
    内含物先画（在晶体下面），于是会被半透明的晶面整体盖住：通透度越低越看得清 */
 /* 画晶体本体（不含坐标轴）。
@@ -3491,6 +4310,7 @@ function drawSceneProps(g, id, w, h) {
 
 function paint(g, opts) {
   if (!GEO) return;
+  museLightsView();                        // 矿物页：世界系灯位 → 视空间（晶体着色器/2D 打光/灯模统一读 LIGHTS）
   const M = mat(opts.bg);
   const BG = BACKGROUNDS[opts.bg || state.bg] || BACKGROUNDS.void;
   const s3d = scene3dActive(opts);           // 纸面 3D：桌面/纸张/阴影都在 GL 里
@@ -3605,14 +4425,35 @@ function drawAxes(g, R, project, scale) {
   g.restore();
 }
 
+/* 舞台底子是不是深的——浮层文字（HUD/操作提示）据此换墨色。
+   展台三场景在 BACKGROUNDS 里标的是 dark=false（它们曾是浅色房间），后来背景统一改成
+   纯黑（用户："背景全黑，然后增加展台"）但标记没跟着改：一切到木/白/玻璃台，标题就变成
+   深灰字压在黑底上。这里按**实际底色**判：有 3D 台面的展台场景恒深。 */
+function stageDark() {
+  if (voidSpecimen()) return true;
+  const B = BACKGROUNDS[state.bg];
+  if (!B) return false;
+  if (scene3dActive({}) && (state.bg === "wood" || state.bg === "white" || state.bg === "glass")) return true;
+  return !!B.dark;
+}
+/* 矿物页（桌面宽度）：信息栏盖在画布左侧 352px 上，画布本身仍是整幅宽——
+   投影中心要右移半个栏宽，主体才落在**可见区**的正中（否则标本偏左、被栏子压着）。
+   ≤760px 时信息栏是抽屉（不占位），不偏移。 */
+function stageShiftX() {
+  if (!state.museum) return 0;
+  if (typeof matchMedia === "function" && matchMedia("(max-width:760px)").matches) return 0;
+  const el = document.getElementById("museum");
+  const w = el && el.offsetWidth ? el.offsetWidth : 0;
+  return w / 2;
+}
 function draw() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  const opts = { cx: W / 2, cy: H / 2, scale: state.zoom, vw: W, vh: H, pan: state.pan, dpr: DPR };
+  const opts = { cx: W / 2 + stageShiftX(), cy: H / 2, scale: state.zoom, vw: W, vh: H, pan: state.pan, dpr: DPR };
   paint(ctx, opts);
   // 舞台浮层（HUD/提示）的颜色跟着"场景背景"的明暗走：浅背景配深字，深背景配浅字。
   // 这和"主题三态"是两件事——主题管左右面板，这里管画布上的字。
-  const bgDark = !!(BACKGROUNDS[state.bg] && BACKGROUNDS[state.bg].dark) || voidSpecimen();
+  const bgDark = stageDark();
   if (document.body) {
     document.body.classList.toggle("lightbg", !bgDark);
     document.body.classList.toggle("darkbg", bgDark);
@@ -3751,9 +4592,10 @@ function renderMinerals() {
 }
 
 function applyHabitView(h) {
+  const base = state.museum ? Q_MUSEUM : Q_VIEW;      // 矿物页用自己的默认机位（略俯视）
   state.quat = (h.view && h.view.yaw != null)
-    ? qNorm(qMul(Q_VIEW, qAxis(0, 0, 1, h.view.yaw * Math.PI / 180)))
-    : Q_VIEW.slice();
+    ? qNorm(qMul(base, qAxis(0, 0, 1, h.view.yaw * Math.PI / 180)))
+    : base.slice();
   state.pan = [0, 0];
 }
 
@@ -4321,6 +5163,12 @@ function enterMineralPage(mineralId, locId) {
     state.locAmbK = null; state.matrixCol = null; state.locTransp = null; state.locRig = null;
     applySceneLights(state.bg);
   }
+  // 展馆灯光：从这一刻起灯钉在展台上（世界系 = 进页视角下的展台系），转台只转标本 + 展台
+  // 基准机位取造型台那个 9° 俯视（灯组 SCENE_RIGS 是按它定义的"左上前方"），而不是矿物页的 23°：
+  // 否则主灯在世界系里被抬到 51° 高度，俯视时晶体顶面直接打爆。这样主灯离台面约 37°，是展柜射灯的常规角度。
+  const hv = (habit().view && habit().view.yaw) || 0;
+  MW = { r0: qToMat(qNorm(qMul(Q_VIEW, qAxis(0, 0, 1, hv * Math.PI / 180)))), dirs: LIGHTS.map(l => l.dir.slice()), user: [false, false, false] };
+  museRigReset();
   rebuildGeometry();
   syncPanels(); renderExtras(); renderMuseum(); draw();
 }
@@ -4360,6 +5208,36 @@ function renderMuseum() {
     src.textContent = (m.localities && m.localities.length) ? "左侧选择产地，载入该产地的典型晶习组合。" : "产地条目筹备中。";
   }
   renderMuseumRig();
+}
+/* 矿物页灯位滑杆当前值的来源：直接读世界系灯位 MW.dirs（滑杆读数 = 灯在展台周围的角度）。 */
+function renderMuseLamps() {
+  const sel = state.museLampSel || 0;
+  const tabs = document.getElementById("msLamp");
+  if (tabs) {
+    tabs.innerHTML = "";
+    ["主灯", "轮廓灯", "补灯"].forEach((name, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn" + (sel === i ? " on" : "");
+      b.textContent = name;
+      b.onclick = () => { state.museLampSel = i; renderMuseLamps(); };
+      tabs.appendChild(b);
+    });
+  }
+  const ang = museDirAngles(MW.dirs[sel]);
+  const bind = (id, val, fmt, apply) => {
+    const el = document.getElementById(id), lab = document.getElementById(id + "Val");
+    if (!el) return;
+    el.value = String(val);
+    if (lab) lab.textContent = fmt(val);
+    el.oninput = () => { const v = Number(el.value); if (lab) lab.textContent = fmt(v); apply(v); };
+  };
+  bind("msAz", ang.az, v => v + "°", v => museSetLamp(sel, v, museDirAngles(MW.dirs[sel]).el));
+  bind("msEl", ang.el, v => v + "°", v => museSetLamp(sel, museDirAngles(MW.dirs[sel]).az, v));
+  bind("msDist", Math.round(state.lampDistCM || 70), v => v + " cm", v => { state.lampDistCM = v; draw(); });
+  const sh = document.getElementById("msShadow"), rf = document.getElementById("msRefl");
+  if (sh) { sh.checked = state.museShadow !== false; sh.onchange = () => { state.museShadow = sh.checked; draw(); }; }
+  if (rf) { rf.checked = state.museRefl !== false; rf.onchange = () => { state.museRefl = rf.checked; draw(); }; }
 }
 /* 展柜控制栏：标本页专属——场景/灯组/姿态/转台/透明度微调。
    初值 = 产地预设（bg/base/rig/restPose/transp 都来自 setup），用户可在此覆盖；
@@ -4451,6 +5329,9 @@ function renderMuseumRig() {
       draw();
     };
   }
+  // 打灯：灯位滑杆（世界系 = 展台周围的方位/高度）、灯距、投影/倒影开关。
+  // 滑杆读数永远是当前灯在展台周围的真实角度——转台转过之后也不变（灯钉在房间里）。
+  if (MW) renderMuseLamps();
   const ped = document.getElementById("mrPedSize");
   if (ped) {
     ped.value = String(Math.round((state.pedScale || 1) * 100));
@@ -4620,6 +5501,7 @@ function enterBrowse() {
   document.body.classList.add("browse-mode");
   document.body.classList.remove("museum-mode");
   state.museum = null;
+  MW = null;                            // 出矿物页：灯回到相机上（造型台的灯）
   state.locAmbK = null; state.matrixCol = null; state.locTransp = null;
   applySceneLights(state.bg);
   if (fromMuseum) resetStudio();     // 卡片墙后面永远是干净的默认晶体台
@@ -4637,6 +5519,7 @@ function enterStudio() {
     document.getElementById("browse").style.display = "none";
     document.getElementById("museum").style.display = "none";
     state.museum = null;
+    MW = null;                          // 出矿物页：灯回到相机上（造型台的灯）
     state.locAmbK = null; state.matrixCol = null; state.locTransp = null;
     applySceneLights(state.bg);
     // 从标本页回来：重置为该矿物的默认晶体台（第一外形+空组合+浅灰影棚底）。
@@ -4841,7 +5724,9 @@ const spBtn = (id, val) => { document.getElementById(id).onclick = () => {
 }; };
 spBtn("spBoth", "both"); spBtn("spA", "A"); spBtn("spB", "B");
 document.getElementById("resetView").onclick = () => {
-  state.quat = Q_VIEW.slice(); state.zoom = 1; state.pan = [0, 0]; draw();
+  if (state.museum) { state.turntable = false; const t = document.getElementById("mrTurn"); if (t) t.checked = false; }
+  if (state.museum) applyHabitView(habit()); else state.quat = Q_VIEW.slice();
+  state.zoom = state.museum ? (state.zoomBase || 1) : 1; state.pan = [0, 0]; draw();
 };
 document.getElementById("resetAxes").onclick = () => {
   state.quat = Q_AXES.slice(); state.zoom = 1; state.pan = [0, 0]; draw();
@@ -4927,9 +5812,11 @@ function buildSpecimenCanvas() {
   }
   const src = document.getElementById("cv");
   if (src && src.width && src.height) {
-    const k = Math.max(imgW / src.width, imgH / src.height);   // cover 裁剪，居中
-    const dw = src.width * k, dh = src.height * k;
-    try { g.drawImage(src, imgX + (imgW - dw) / 2, imgY + (imgH - dh) / 2, dw, dh); } catch (err) {}
+    // 桌面宽度下画布左侧被信息栏盖住（主体因此右移了半个栏宽）：只取可见区进标本卡，主体才居中
+    const sx = Math.round(stageShiftX() * DPR), sw = Math.max(1, src.width - sx);
+    const k = Math.max(imgW / sw, imgH / src.height);   // cover 裁剪，居中
+    const dw = sw * k, dh = src.height * k;
+    try { g.drawImage(src, sx, 0, sw, src.height, imgX + (imgW - dw) / 2, imgY + (imgH - dh) / 2, dw, dh); } catch (err) {}
   }
   // 标本照与文字区的接缝：一道细高光
   g.strokeStyle = "rgba(160,190,220,.18)"; g.lineWidth = 1.4 * u;
