@@ -252,7 +252,9 @@ const glStub = () => ({
   getProgramParameter(p) { return p.linked; },
   getProgramInfoLog(p) { return p.log; },
   useProgram(p) { glCurProg = p; },
-  getUniformLocation(_p, name) { glStat.uniforms.add(name); return { name }; },
+  // 每个程序各记一份取过的 location：三个程序有同名 uniform，
+  // "某个程序声明了却从没取过 location"（→ WebGL 静默丢弃该 uniform）只有按程序分开才查得出
+  getUniformLocation(p, name) { (p.uni ||= new Set()).add(name); glStat.uniforms.add(name); return { name }; },
   getAttribLocation(_p, name) { glStat.attrs.add(name); return { name }; },
   createBuffer() { return { data: null }; },
   bindBuffer(_t, b) { glStat.binds++; glCurBuf = b; },
@@ -1177,7 +1179,7 @@ const glLastOptsOk = (glw, vw, vh) => {
   check("三个程序（晶体 + 场景 + 阴影深度通道）都链接成功且 info log 干净", glStat.programs.length === 3 && glStat.programs.every(p => p.linked && p.log === ""),
     `programs=${glStat.programs.length} linked=${glStat.programs.map(p => p.linked).join(",")}`);
   check("深度测试开启且用 LEQUAL", glStat.depthFunc === 0x0203, String(glStat.depthFunc));
-  check("混合函数 = SRC_ALPHA / ONE_MINUS_SRC_ALPHA", JSON.stringify(glStat.blendFunc) === "[770,771]", JSON.stringify(glStat.blendFunc));
+  check("混合函数 = ONE / ONE_MINUS_SRC_ALPHA（预乘 over，与着色器的预乘输出配对）", JSON.stringify(glStat.blendFunc) === "[1,771]", JSON.stringify(glStat.blendFunc));
 
   // 2) 着色器里声明的每个 uniform/attribute，JS 都必须拿到非 null location
   const uniq = (a) => [...new Set(a)];
@@ -1193,6 +1195,19 @@ const glLastOptsOk = (glw, vw, vh) => {
   const missA = declA.filter(n => !glStat.attrs.has(n));
   check("着色器声明的 uniform 全部在 JS 有 location", missU.length === 0, `missing=[${missU}]`);
   check("着色器声明的 attribute 全部在 JS 有 location", missA.length === 0, `missing=[${missA}]`);
+  // 2a) 按**程序**分开查"声明了却从没取过 location"：三个程序有同名 uniform，
+  //     全局集合查不出"晶体程序漏了 uFillGain"——glFrameUniforms 照样上传，
+  //     但 glUni.uFillGain 是 undefined，gl.uniform1f(undefined, …) 被 WebGL 静默丢弃。
+  {
+    const perProg = glStat.programs.map((p, k) => {
+      const decl = uniq(glslUniforms(p.attached.map(s => s.src).join("\n")));
+      const got = p.uni || new Set();
+      return { k, n: decl.length, miss: decl.filter(nm => !got.has(nm)), extra: [...got].filter(nm => !decl.includes(nm)) };
+    });
+    const bad = perProg.filter(r => r.miss.length || r.extra.length);
+    check("每个程序：着色器声明的 uniform 都在**该程序**上取过 location，且没有取到不存在的名字", bad.length === 0,
+      bad.length ? JSON.stringify(bad) : perProg.map(r => `程序${r.k}:${r.n}个`).join(" "));
+  }
   // 2b) 场景程序（SC_VS + SC_FS）声明的每一个 uniform 都必须在名单 SC_UNI 里。
   // uShadowK 曾漏在名单外：scUni.uShadowK 是 undefined，gl.uniform1f(undefined, …) 被 WebGL 静默丢弃，
   // 投影开关两端像素完全一样。上面那条只查"取过的名字都在声明里"，查不出"声明了却从没取"。
@@ -1306,31 +1321,44 @@ const glLastOptsOk = (glw, vw, vh) => {
   };
   cmpNdc("GL 全部顶点的 NDC = 2D 投影（同源，逐顶点）");
   // extras 的同源比对：uRot=R·RyG·Ry、uShift=R·RyG·(pos+drop) 必须与 instXform/projOf 一致。
-  // 只比对"最后上传的一组 uniform"（extras 在循环里最后画）。
+  // 逐实例比对：glRender 按 sceneList 的顺序画（远的先画），第 k 次晶体绘制对应 list[k]。
+  // 不能假设"附加晶体最后画"——sceneList 按相机深度排序，整组旋转后顺序会变。
   {
     run(`state.extras = []; const e0 = mkExtra("pyrite"); e0.pos = [0.9, 0, -0.2]; e0.scale = 0.7; e0.yaw = 0.6; state.extras.push(e0); draw();`);
-    const cmpExtra = (tag, withGroup) => {
-      if (withGroup) run(`state.groupYaw = 0.8; draw();`);
-      const Rot = lastU("uRot"), uShift = lastU("uShift");
-      const uScale = lastU("uScale"), uCx = lastU("uCx"), uCy = lastU("uCy");
-      const uVw = lastU("uVw"), uVh = lastU("uVh"), uFoc = lastU("uFoc"), uDist = lastU("uDist");
-      if (!Rot || Rot.length !== 9) { check(tag, false, "uRot 未上传"); return; }
-      const probe = JSON.parse(run(`(() => {
-        const pr = makeProject(glLastOpts);
-        const it = sceneList(state.bg)[1];
-        const v = it.geo.P[0];
-        const s2 = pr(instXform(it, v));
-        return JSON.stringify({ ndc: [(s2[0] / pr.vw) * 2 - 1, 1 - (s2[1] / pr.vh) * 2], p: v, scale: it.scale, pos: it.pos, drop: it.dropOff });
-      })()`));
-      // GL 侧：w = Rot·(p·scale) + shift（列主）
-      const w = [0, 1, 2].map(r => Rot[r] * probe.p[0] * uScale + Rot[3 + r] * probe.p[1] * uScale + Rot[6 + r] * probe.p[2] * uScale + uShift[r]);
-      const z = Math.max(uDist - w[2], 0.4);
-      const gNdc = [((uCx + w[0] * uFoc / z) / uVw) * 2 - 1, 1 - ((uCy - w[1] * uFoc / z) / uVh) * 2];
-      const worst = Math.max(Math.abs(gNdc[0] - probe.ndc[0]), Math.abs(gNdc[1] - probe.ndc[1]));
-      check(tag, worst < 1e-6, `偏差 ${worst.toExponential(2)} drop=${JSON.stringify(probe.drop)}`);
+    const cmpInsts = (tag) => {
+      const prog = run(`glProg`);
+      const all = glStat.drawLog.filter(d => d.prog === prog && !d.fb);
+      const n = Number(run(`sceneList(state.bg).length`));
+      const dl = all.slice(all.length - n);
+      if (!n || dl.length !== n) { check(tag, false, `最近一帧晶体绘制 ${dl.length} 次 / 实例 ${n} 个`); return; }
+      const before = (at, nm) => { for (let i = at - 1; i >= 0; i--) if (glStat.uni[i][0] === nm) return glStat.uni[i][1]; return undefined; };
+      let worst = 0, info = "", nExtra = 0;
+      for (let k = 0; k < n; k++) {
+        const at = dl[k].at;
+        const Rot = before(at, "uRot"), uShift = before(at, "uShift"), uScale = before(at, "uScale");
+        const uCx = before(at, "uCx"), uCy = before(at, "uCy"), uVw = before(at, "uVw"), uVh = before(at, "uVh");
+        const uFoc = before(at, "uFoc"), uDist = before(at, "uDist");
+        if (!Rot || Rot.length !== 9 || !uShift || uShift.length !== 3) { check(tag, false, `实例${k} 的 uRot/uShift 未上传`); return; }
+        const probe = JSON.parse(run(`(() => {
+          const pr = makeProject(glLastOpts);
+          const it = sceneList(state.bg)[${k}];
+          const v = it.geo.P[0];
+          const s2 = it.main ? pr(v) : pr(instXform(it, v));      // 与 paintFaces 里的 projOf 同源
+          return JSON.stringify({ ndc: [(s2[0] / pr.vw) * 2 - 1, 1 - (s2[1] / pr.vh) * 2], p: v, main: !!it.main, drop: it.dropOff || null });
+        })()`));
+        if (!probe.main) nExtra++;
+        // GL 侧：w = Rot·(p·scale) + shift（列主）
+        const w = [0, 1, 2].map(r => Rot[r] * probe.p[0] * uScale + Rot[3 + r] * probe.p[1] * uScale + Rot[6 + r] * probe.p[2] * uScale + uShift[r]);
+        const z = Math.max(uDist - w[2], 0.4);
+        const gNdc = [((uCx + w[0] * uFoc / z) / uVw) * 2 - 1, 1 - ((uCy - w[1] * uFoc / z) / uVh) * 2];
+        const d = Math.max(Math.abs(gNdc[0] - probe.ndc[0]), Math.abs(gNdc[1] - probe.ndc[1]));
+        if (d > worst) { worst = d; info = ` 实例${k}${probe.main ? "(主)" : "(附加)"} drop=${JSON.stringify(probe.drop)}`; }
+      }
+      check(tag, worst < 1e-6 && nExtra >= 1, `偏差 ${worst.toExponential(2)}${info} 附加实例=${nExtra}`);
     };
-    cmpExtra("extras：GL 与 2D 逐顶点同源（pos+drop+相机旋转）", false);
-    cmpExtra("extras：整组旋转下仍同源（groupYaw）", true);
+    cmpInsts("extras：GL 与 2D 逐顶点同源（pos+drop+相机旋转）");
+    run(`state.groupYaw = 0.8; draw();`);
+    cmpInsts("extras：整组旋转下仍同源（groupYaw）");
     run(`state.groupYaw = 0; state.extras = []; draw();`);
   }
   // 平移（右键/Shift 拖动）也必须同源：GL 用的是 opts.cx/cy，2D 用的是 cx+pan，
@@ -1660,16 +1688,17 @@ const glLastOptsOk = (glw, vw, vh) => {
       && o.back.a === true && o.back.e === true && o.back.s === true;
   })(), run(`JSON.stringify({ a: state.axes, e: state.edges, s: state.striations })`));
   check("落桌补偿：settle 实例坐在自己的支撑面上（普通台面=主晶体最低点；基质丘=足印处丘面下限）", (() => {
-    const r = run(`(() => {
+    const r = run(`JSON.stringify((() => {
+      location.hash = "#/m/quartz/mango"; applyRoute(); state.turntable = false;
       const gy = state.groupYaw || 0, u = rotYv(SC_PRE_N, -gy);
       let hRef = 1e9;
-      for (const v of GEO.P) hRef = Math.min(hRef, dot(v, u));
-      const onMound = state.base === "matrix";
+      for (const v of GEO.authoredPts) hRef = Math.min(hRef, dot(v, u));
+      const onMound = moundScene();
       const insts = sceneList(state.bg).filter(it => !it.main);
       let worst = -1e9;
       for (const it of insts) {
         let h = 1e9, pb = null;
-        for (const v of it.geo.P) {
+        for (const v of it.geo.drawPts) {
           const q = rotYv(v, it.yaw || 0);
           const w = [q[0]*(it.scale==null?1:it.scale) + it.pos[0] + (it.dropOff ? it.dropOff[0] : 0),
                      q[1]*(it.scale==null?1:it.scale) + it.pos[1] + (it.dropOff ? it.dropOff[1] : 0),
@@ -1681,18 +1710,100 @@ const glLastOptsOk = (glw, vw, vh) => {
         if (onMound && pb) { const m = mv(SC_PRE_INV, pb); target = hRef + scMoundLow(Math.hypot(m[0], m[1])); }
         worst = Math.max(worst, Math.abs(h - target));
       }
-      return +worst.toFixed(9);
-    })()`);
-    return Number(r) < 1e-6;
-  })(), `worst=${run(`(() => { const gy = state.groupYaw || 0, u = rotYv(SC_PRE_N, -gy); let hRef = 1e9; for (const v of GEO.P) hRef = Math.min(hRef, dot(v, u)); return hRef.toFixed(4); })()`)}`);
+      return { worst: +worst.toFixed(9), n: insts.length, onMound };
+    })())`);
+    const o = JSON.parse(r);
+    return o.n === 3 && o.onMound === true && o.worst < 1e-6;
+  })(), run(`JSON.stringify({ base: state.base, bg: state.bg, n: state.extras.length })`));
   check("GL 的实例变换与 2D 同源（glInstXform：Rt 含 RyG、shift 过相机旋转——源码级，且 glRender 用它）", (() => {
     const a = html.indexOf("function glInstXform(");
     const src = html.slice(a, html.indexOf("function glInstMaterial(", a));
     const r = html.indexOf("function glRender(");
     const rend = html.slice(r, html.indexOf("function cwDiag(", r));
-    return a > 0 && r > 0 && /it\.main \? mm3\(R, Ry\) : mm3\(mm3\(R, RyG\), Ry\)/.test(src)
-      && /glInstXform\(it, R\)/.test(rend) && /it\.main \? new Float32Array\(3\) : new Float32Array\(\s*mv\(mm3\(R, RyG\), shift\)\)/.test(rend);
+    const s2 = html.indexOf("function scPrePass(");
+    const pre = html.slice(s2, html.indexOf("function scDrawLamps(", s2));
+    return a > 0 && r > 0 && s2 > 0
+      && /const Gr = it\.groupRot \|\| null;/.test(src)
+      && /const RyGG = Gr \? mm3\(RyG, Gr\) : RyG;/.test(src)
+      && /it\.main \? mm3\(R, Ry\) : mm3\(mm3\(R, RyGG\), Ry\)/.test(src)
+      && /if \(Gr\) shift = mv\(Gr, shift\);/.test(src)
+      && /glInstXform\(it, R\)/.test(rend) && /it\.main \? new Float32Array\(3\) : new Float32Array\(\s*mv\(mm3\(R, RyG\), shift\)\)/.test(rend)
+      && (pre.match(/xf\.RyGG/g) || []).length === 2;      // 阴影图 + 倒影两处都过 G
   })());
+  check("晶簇整组摆放：附加晶体不再各自躺倒（芒果水晶切到木台：四颗都保持作者朝向，位置关系不变）", (() => {
+    const r = run(`JSON.stringify((() => {
+      location.hash = "#/m/quartz/mango"; applyRoute(); state.turntable = false;
+      state.bg = "wood"; state.onTable = true; state.restPose = true; rebuildGeometry();
+      const same = (A, B) => (!A && !B) || (!!A && !!B && A.every((row, i) => row.every((x, j) => Math.abs(x - B[i][j]) < 1e-9)));
+      const insts = sceneList(state.bg);
+      return { n: insts.length, group: GEO.groupRot !== null, mainIsBase: same(GEO.restRot, baseRotationOf(variant())),
+               ex: insts.filter(it => !it.main).map(it => ({ rest: it.geo.restRot !== null, gRot: it.groupRot !== null,
+                 drop: it.dropOff ? it.dropOff.map(x => +x.toFixed(3)) : null })) };
+    })())`);
+    const o = JSON.parse(r);
+    return o.n === 4 && o.group === false && o.mainIsBase === true
+      && o.ex.length === 3 && o.ex.every(e => e.rest === false && e.gRot === false && e.drop !== null);
+  })(), run(`JSON.stringify({ bg: state.bg, base: state.base, group: GEO.groupRot !== null, rest: GEO.restRot !== null })`));
+  {
+    const r = run(`JSON.stringify((() => {
+      location.hash = "#/studio"; applyRoute(); state.turntable = false;
+      selectMineral("quartz"); state.habitId = "prismatic-long"; state.mask = defMask(habit());
+      state.bg = "wood"; state.onTable = true; state.restPose = true; state.base = "none";
+      const e = mkExtra("quartz"); e.habitId = "prismatic-long"; e.mask = defMask(extraHabit(e));
+      e.pos = [4.0, 0, 3.0]; e.scale = 0.9; e.yaw = 0.5;      // 不 settle：悬在主晶体斜上方，整组站不住
+      state.extras = [e];
+      rebuildGeometry();
+      const G = GEO.groupRot, base = baseRotationOf(variant());
+      const it = sceneList(state.bg).find(x => !x.main);
+      const k = it.scale == null ? 1 : it.scale;
+      let worst = 0;
+      for (const p of it.geo.drawPts) {
+        const q = rotYv(p, it.yaw || 0);
+        const w = [q[0] * k + it.pos[0] + (it.dropOff ? it.dropOff[0] : 0),
+                   q[1] * k + it.pos[1] + (it.dropOff ? it.dropOff[1] : 0),
+                   q[2] * k + it.pos[2] + (it.dropOff ? it.dropOff[2] : 0)];
+        const want = G ? mv(G, w) : w, got = instXform(it, p);
+        worst = Math.max(worst, Math.abs(want[0] - got[0]), Math.abs(want[1] - got[1]), Math.abs(want[2] - got[2]));
+      }
+      const same = (A, B) => (!A && !B) || (!!A && !!B && A.every((row, i) => row.every((x, j) => Math.abs(x - B[i][j]) < 1e-9)));
+      // 主晶体烤进顶点的是同一个 G（无 cutBottom 时 restRot 就是 G）
+      const mainOK = base ? true : same(GEO.restRot, G);
+      // 整组不穿台：台面贴在整组最低点上，所有实例都在台面之上
+      let lo = 1e9, hi = -1e9;
+      for (const x of sceneList(state.bg)) for (const p of x.geo.drawPts) { const d = dot(scInstPoint(x, p), SC_PRE_N); if (d < lo) lo = d; if (d > hi) hi = d; }
+      const out = { tipped: G !== null, base: base !== null, mainOK, worst: +worst.toFixed(9),
+                    extraRest: it.geo.restRot !== null, lo: +lo.toFixed(4), hi: +hi.toFixed(4) };
+      location.hash = "#/studio"; applyRoute();
+      return out;
+    })())`);
+    const o = JSON.parse(r);
+    check("晶簇整组摆放：整组歪倒时附加晶体与主晶体用同一个旋转（相对位置不变），附加晶体自己不躺倒",
+      o.tipped === true && o.mainOK === true && o.worst < 1e-9 && o.extraRest === false && o.hi > o.lo, r);
+  }
+  {
+    const r = run(`JSON.stringify((() => {
+      const v = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+      const idx = [[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
+      const cube = idx.map(L => { const pts = L.map(i => v[i].slice());
+        return { pts, n: unit(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]))), form: 0 }; });
+      const M = qToMat(qAxis(1, 0, 0, Math.PI / 4));
+      const edge = cube.map(f => ({ pts: f.pts.map(p => mv(M, p)), n: unit(mv(M, f.n)), form: 0 }));
+      return { flat: restRotationOf(cube, true) === null, edge: restRotationOf(edge, true) !== null };
+    })())`);
+    const o = JSON.parse(r);
+    check("整组摆放的 keepIfStable：作者朝向站得住就不翻（立方体平放→null；棱着地→给旋转）",
+      o.flat === true && o.edge === true, r);
+  }
+  check("标本页不带造型台的整组旋转：进页 groupYaw / 锁定 / 拖动模式归零（否则晶簇不是一块刚体）", (() => {
+    const r = run(`JSON.stringify((() => {
+      location.hash = "#/studio"; applyRoute();
+      state.groupYaw = 1.2; state.groupLock = true; state.moveMode = true;
+      location.hash = "#/m/quartz/mango"; applyRoute();
+      return { yaw: state.groupYaw, lock: state.groupLock, move: state.moveMode, n: state.extras.length };
+    })())`);
+    const o = JSON.parse(r);
+    return o.yaw === 0 && o.lock === false && o.move === false && o.n === 3;
+  })(), run(`JSON.stringify({ yaw: state.groupYaw, lock: state.groupLock })`));
   check("两窗体路由：#/browse 卡片墙按矿物分组（12 组头 + 全部晶体卡 + 缩略图）", (() => {
     const r = run(`JSON.stringify((() => {
       location.hash = "#/browse"; applyRoute();
@@ -1782,11 +1893,12 @@ const glLastOptsOk = (glw, vw, vh) => {
       const dm = id => DATA.minerals.find(m => m.id === id);
       out.fExp = dm("fluorite").habits.find(h => h.id === "spinel-twin").twin.demo.steps[2];
       out.pExp = dm("pyrite").habits.find(h => h.id === "iron-cross").twin.demo.steps[3];
-      out.psExp = dm("pyrite").habits.find(h => h.id === "spinel-twin").twin.demo.steps[0];
+      // 演示中切另一双晶习性 = 退出演示（§40）：展台回到双晶本体，字幕是最终形态那条
+      out.psExp = dm("pyrite").habits.find(h => h.id === "spinel-twin").twin.demo.steps[3];
       return out;
     })())`));
-  check("双晶演示：四步按钮逐个真实点击，字幕=该双晶律自己的 demo 文案（数据驱动，非硬编码）",
-    twinO.fDemo === true && twinO.fStep === 2 && twinO.psStep === 0 && twinO.restStep === null
+  check("双晶演示：四步按钮逐个真实点击，字幕=该双晶律自己的 demo 文案（数据驱动，非硬编码）；换习性即退出演示",
+    twinO.fDemo === true && twinO.fStep === 2 && twinO.psStep === null && twinO.restStep === null
       && twinO.fNames.join() === "单体 A,单体 B,切转视图,尖晶石律"
       && twinO.fCap === twinO.fExp && twinO.fCap.indexOf("黄铁矿") < 0
       && twinO.pNames.join() === "单体 A,单体 B,穿插视图,铁十字"
@@ -2341,8 +2453,10 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
   run(`location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false;`);
   {
     const r = J(`(() => { location.hash = "#/m/pyrite/navajun"; applyRoute(); const t = state.turntable; state.turntable = false;
-      return { turn: t, zoom: state.zoom, zb: state.zoomBase, mw: !!MW, n: MW ? MW.dirs.length : 0, user: MW ? MW.user.length : 0 }; })()`);
-    check("进矿物页：默认开转台、视野对焦标本（zoom = zoomBase）、世界系灯位已建立（6 盏 / 3 个可调）", r.turn === true && r.zoom === r.zb && r.mw && r.n === 6 && r.user === 3, JSON.stringify(r));
+      return { turn: t, zoom: state.zoom, zb: state.zoomBase, mw: !!MW, n: MW ? MW.dirs.length : 0, user: MW ? MW.user.length : 0,
+               lamps: MUSE_LAMPS.length, names: MUSE_LAMP_NAMES.length, on: state.lampOn.slice() }; })()`);
+    check("进矿物页：默认开转台、视野对焦标本（zoom = zoomBase）、世界系灯位已建立（6 盏方向光 / 4 盏射灯可调，全开）", r.turn === true && r.zoom === r.zb && r.mw && r.n === 6 && r.user === 6
+      && r.lamps === 4 && r.names === 4 && r.on.length === 4 && r.on.every(x => x === true), JSON.stringify(r));
   }
   {
     const r = J(`(() => {
@@ -2385,25 +2499,31 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
     check("灯位滑杆写世界系并记 user；重置布光只复位没手调过的灯", r.user.join() === "false,true,false" && same(r.got, r.want, 1e-9) && r.kept < 1e-12 && r.back < 1e-9, JSON.stringify({ user: r.user, lamp1: r.ang, kept: r.kept, back: r.back }));
   }
   {
-    const ids = ["msLamp", "msAz", "msAzVal", "msEl", "msElVal", "msDist", "msDistVal", "msShadow", "msRefl"];
+    const ids = ["msLamp", "msAz", "msAzVal", "msEl", "msElVal", "msDist", "msDistVal", "msShadow", "msRefl", "msAmb", "msAmbVal"];
     const inHtml = ids.filter(id => html.indexOf(`id="${id}"`) < 0);
     let r = null, err = "";
     try {
       r = J(`(() => {
         renderMuseLamps();
         const tabs = document.getElementById("msLamp").children.map(b => { b.onclick(); return state.museLampSel; });
+        const names = document.getElementById("msLamp").children.map(b => b.textContent);
         state.museShadow = true; state.museRefl = true;
         const sh = document.getElementById("msShadow"); sh.checked = false; sh.onchange();
         const rf = document.getElementById("msRefl"); rf.checked = false; rf.onchange();
         const az = document.getElementById("msAz"); az.value = "77"; az.oninput();
-        const ang = museDirAngles(MW.dirs[state.museLampSel]);
+        const ang = museDirAngles(MW.dirs[MUSE_LAMPS[state.museLampSel]]);
         const dist = document.getElementById("msDist"); dist.value = "120"; dist.oninput();
-        return { tabs, shadow: state.museShadow, refl: state.museRefl, az: ang.az, dist: state.lampDistCM, lampDist: pedParams().lampDist * pedParams().cm };
+        const amb = document.getElementById("msAmb"); amb.value = "150"; amb.oninput();
+        return { tabs, names, shadow: state.museShadow, refl: state.museRefl, az: ang.az, dist: state.lampDistCM, lampDist: pedParams().lampDist * pedParams().cm,
+                 amb: state.envGain, ambTxt: document.getElementById("msAmbVal").textContent };
       })()`);
     } catch (e) { err = String(e && e.message || e); }
-    run(`state.museShadow = true; state.museRefl = true; state.lampDistCM = 70;`);
-    check("展柜栏灯位控件在 HTML 里真实存在，且逐个操作有效（灯页签 / 方位 / 高度 / 灯距 / 投影 / 倒影）", inHtml.length === 0 && !!r && !err && r.tabs.join() === "0,1,2" && r.shadow === false && r.refl === false
-      && Math.abs(r.az - 77) <= 1 && r.dist === 120 && Math.abs(r.lampDist - 120) < 1e-9, (inHtml.length ? "缺控件=" + inHtml.join(",") + " " : "") + (err || JSON.stringify(r)));
+    run(`state.museShadow = true; state.museRefl = true; state.lampDistCM = 70; state.envGain = 1;`);
+    const wantNames = run(`MUSE_LAMP_NAMES`);
+    check("展柜栏灯位控件在 HTML 里真实存在，且逐个操作有效（4 个灯页签 / 方位 / 高度 / 灯距 / 投影 / 倒影 / 环境亮度）", inHtml.length === 0 && !!r && !err && r.tabs.join() === "0,1,2,3"
+      && r.names.join() === wantNames.join() && r.shadow === false && r.refl === false
+      && Math.abs(r.az - 77) <= 1 && r.dist === 120 && Math.abs(r.lampDist - 120) < 1e-9 && Math.abs(r.amb - 1.5) < 1e-9 && r.ambTxt === "150%",
+      (inHtml.length ? "缺控件=" + inHtml.join(",") + " " : "") + (err || JSON.stringify(r)));
   }
   {
     run(ENTER);
@@ -2436,9 +2556,9 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
     const glows = f.filter(d => !d.off && d.kind === "scene" && d.uMat === 6).length;
     // 灯模是真实几何：灯在相机背后（视深度 < 近平面）时整盏被近平面裁掉，不画——期望条数 = 开着且在相机前方的灯数
     const front = J(`(() => { const rig = scRigFor(glLastProject, sceneList(state.bg));
-      return [0, 1, 2].filter(i => state.lampOn[i] !== false && LIGHTS[i].inten > 0.0005 && GL_DIST - rig.lampPv[i][2] >= SC_NEAR).length; })()`);
-    check("主通道：基岩带射灯 uniform（灯位/灯轴/配光各 9 元）与阴影偏移量；相机前方的灯各有灯模 + 光晕，相机背后的不画", !!recv && recv.uLampP && recv.uLampP.length === 9 && recv.uLampA.length === 9
-      && recv.uLampW.length === 9 && recv.uShadowBias > 0 && recv.uPed.length === 4 && lamps === front && glows === front && front >= 1,
+      return MUSE_LAMPS.filter((li, i) => state.lampOn[i] !== false && LIGHTS[li].inten > 0.0005 && GL_DIST - rig.lampPv[i][2] >= SC_NEAR).length; })()`);
+    check("主通道：基岩带射灯 uniform（4 盏灯：灯位/灯轴/配光各 12 元）与阴影偏移量；相机前方的灯各有灯模 + 光晕，相机背后的不画", !!recv && recv.uLampP && recv.uLampP.length === 12 && recv.uLampA.length === 12
+      && recv.uLampW.length === 12 && recv.uShadowBias > 0 && recv.uPed.length === 4 && lamps === front && glows === front && front >= 2,
       `灯模=${lamps} 光晕=${glows} 相机前方的灯=${front} ` + JSON.stringify({ lampP: recv && recv.uLampP && recv.uLampP.map(x => +x.toFixed(3)), bias: recv && recv.uShadowBias, ped: recv && recv.uPed }));
   }
   {
@@ -2508,8 +2628,8 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
       return { n: rig.Lp.length, dist, want: rig.P.lampDist, above: rig.Lp.every(p => p[2] > rig.Taim[2]), ao: rig.aoPts.length, insts: insts.length,
                aoOk: rig.aoPts.every(a => a[2] === 0 && a[3] > 0), pv: rig.lampPv.length, av: rig.lampAv.length, rear, front: behind.filter(b => !b.rear).length };
     })()`);
-    check("射灯位置：三盏都在台面以上、到瞄准点的距离 = 灯距滑杆（cm → 世界）；每颗晶体一个接触暗化点；背板立着时后方的灯不越过板面", r.n === 3 && r.dist.every(x => Math.abs(x - r.want) < 1e-9) && r.above && r.ao === r.insts && r.aoOk && r.pv === 3 && r.av === 3
-      && r.rear.length >= 1 && r.rear.every(b => b.y <= b.lim + 1e-9), JSON.stringify(r));
+    check("射灯位置：四盏都在台面以上、到瞄准点的距离 = 灯距滑杆（cm → 世界）；每颗晶体一个接触暗化点；背板立着时后方的灯不越过板面", r.n === 4 && r.dist.every(x => Math.abs(x - r.want) < 1e-9) && r.above && r.ao === r.insts && r.aoOk && r.pv === 4 && r.av === 4
+      && r.rear.length >= 2 && r.rear.every(b => b.y <= b.lim + 1e-9), JSON.stringify(r));
   }
   {
     const looks = run(`PED_LOOKS`);
@@ -2706,6 +2826,855 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
   }
   run(`location.hash = "#/studio"; applyRoute();`);     // 收尾：回造型台
 }
+
+/* ── 第三十九轮：读完全部渲染代码后修的那批 bug 的回归断言 ─────────────────
+   每一条对应 docs/M0-验证报告.md §39 里的一条改动。桩里看不到像素，所以这里查的是数学性质、
+   GL 调用序列与全局状态的还原；预乘 alpha 之后的半透明观感只能人眼看（见报告的诚实清单）。 */
+{
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+  const progKind = (p) => { const s = p && p.attached ? p.attached.map(x => x.src).join("\n") : ""; return /\buLVP\b/.test(s) && !/\buFoc\b/.test(s) ? "shadow" : /\bvObj\b/.test(s) ? "scene" : "crystal"; };
+  const uniAt = (d, name) => { for (let k = d.at - 1, lo = Math.max(0, d.at - 30000); k >= lo; k--) { const e = glStat.uni[k]; if (e[0] === name && e[2] === d.prog) return e[1]; } return undefined; };
+  const frame = (setup) => {
+    run(setup);
+    const from = glStat.drawLog.length;
+    run(`draw();`);
+    return glStat.drawLog.slice(from).filter(d => d.tri && d.count > 0).map(d => ({
+      at: d.at, prog: d.prog, off: !!d.fb, kind: progKind(d.prog), n: d.count,
+      uRot: uniAt(d, "uRot"), uShift: uniAt(d, "uShift"), uScale: uniAt(d, "uScale"), uZn: uniAt(d, "uZn"), uZf: uniAt(d, "uZf"),
+    }));
+  };
+  const STUDIO = `location.hash = "#/studio"; applyRoute(); state.turntable = false; state.spin = false; state.lightMove = false; state.groupYaw = 0; state.extras = [];`;
+
+  // ① 预乘 alpha：上下文 / blendFunc / 两个着色器的输出 / 光晕 / 倒影合成 五处必须一致
+  {
+    const fs = String(run(`GL_FS`)), ss = String(run(`SC_FS`));
+    const hit = {
+      ctx: /premultipliedAlpha\s*:\s*true/.test(html),
+      blend: JSON.stringify(glStat.blendFunc) === "[1,771]",
+      crystal: /frag\s*=\s*vec4\(clamp\(c,\s*0\.0,\s*1\.0\)\s*\*\s*pa,\s*pa\)/.test(fs),
+      scene: /frag\s*=\s*vec4\(clamp\(c\s*\*\s*uExpo,\s*0\.0,\s*1\.0\)\s*\*\s*uAlpha,\s*uAlpha\)/.test(ss),
+      glow: /frag\s*=\s*vec4\(uColor\s*\*\s*a,\s*0\.0\)/.test(ss),
+      refl: /col\s*=\s*col\s*\*\s*\(1\.0\s*-\s*kr\s*\*\s*r\.a\s*\*\s*0\.6\)\s*\+\s*r\.rgb\s*\*\s*kr/.test(ss),
+    };
+    check("预乘 alpha 五处一致：上下文 premultipliedAlpha / blendFunc(ONE, ONE_MINUS_SRC_ALPHA) / 晶体与场景着色器输出已乘 alpha / 光晕加色 / 倒影合成不再把预乘色再乘一次",
+      Object.values(hit).every(Boolean), JSON.stringify(hit));
+  }
+
+  // ② 主光被关掉时不再过曝：分母下限 = 副光总和 × 45%，且只累副光（否则全开时会把分母顶大、整体变暗）
+  {
+    const src = { gl: String(run(`GL_FS`)), sc: String(run(`SC_FS`)), js: String(run(`shadeFace`)) };
+    const r = J(`(() => {
+      const M = mat("void"), base = [0.6, 0.6, 0.6], eye = [0, 0, 7];
+      const key = LIGHTS[0].inten, fillSum = LIGHTS.slice(1).reduce((a, L) => a + L.inten, 0);
+      const down = shadeFace(base, [0, -1, 0], [0, 0, 0], eye, M);
+      LIGHTS[0].inten = 0;
+      const downOff = shadeFace(base, [0, -1, 0], [0, 0, 0], eye, M);
+      LIGHTS[0].inten = key;
+      return { key, fillSum, floor: 0.45 * fillSum, down, downOff };
+    })()`);
+    const hit = {
+      glSum: /if \(i > 0\) lamSum \+= inten;/.test(src.gl) && /if \(i > 0\) spSum \+= inten \* spec;/.test(src.gl),
+      glKey: /float keyI = max\(max\(uLigInt\[0\]\.x, 0\.45 \* lamSum\), 0\.05\);/.test(src.gl) && /float keyS = max\(max\(uLigInt\[0\]\.x \* uLigInt\[0\]\.y, 0\.45 \* spSum\), 0\.02\);/.test(src.gl),
+      scSum: /if \(i > 0\) lamSum \+= inten;/.test(src.sc) && /if \(i > 0\) spSum \+= inten \* spec;/.test(src.sc),
+      scKey: /float keyI = max\(max\(uLigInt\[0\]\.x, 0\.45 \* lamSum\), 0\.05\);/.test(src.sc),
+      jsSum: /if \(i > 0\) \{ lamSum \+= L\.inten; spSum \+= L\.inten \* L\.spec; \}/.test(src.js),
+      jsKey: /const keyI = Math\.max\(LIGHTS\[0\]\.inten, 0\.45 \* lamSum, 0\.05\);/.test(src.js) && /const keyS = Math\.max\(LIGHTS\[0\]\.inten \* LIGHTS\[0\]\.spec, 0\.45 \* spSum, 0\.02\);/.test(src.js),
+    };
+    check("主光关掉不再过曝：分母下限 = 副光总和×45%（全开时 < 主光强度 → 逐位不影响观感）；GL / 场景 / 2D 兜底三处同式，且 lamSum 只累副光",
+      Object.values(hit).every(Boolean) && r.floor < r.key && Math.min(...r.downOff) > 0.01 && Math.max(...r.downOff) < 0.6, JSON.stringify({ hit, r }));
+  }
+
+  // ③ 倒影预通道：镜像必须作用在**模型系**上（uRot = R·S·RyG·Ry），主通道深度范围必须恢复
+  {
+    run(`location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false; state.bg = "glass"; state.base = "matrix"; state.extras = [];`);
+    run(`(() => { const e = mkExtra("quartz"); e.habitId = "prismatic"; e.mask = 7; e.pos = [0.9, 0, 0.3]; e.scale = 0.7; e.yaw = 0.6; state.extras.push(e); state.groupYaw = 0.8; })()`);
+    const f = frame(``);
+    const refl = f.filter(d => d.off && d.kind === "crystal"), mainP = f.filter(d => !d.off && d.kind === "crystal");
+    const want = J(`(() => {
+      const pr = glLastProject, R = pr.R, S = [[1, 0, 0], [0, 1, 0], [0, 0, -1]];
+      const insts = sceneList(state.bg), rig = scRigFor(pr, insts);
+      const c = mv(R, [0, 0, 2 * rig.s]);
+      const [zn, zf] = glDepthRange(pr, insts, scBoundsPts(pr, insts, rig));
+      return { n: insts.length, s: rig.s, zn, zf, pts: insts.map(it => {
+        const p = it.geo.P[0], m = scInstPoint(it, p), w = mv(R, mv(S, m));     // 镜像后的视空间位置（与代码怎么拼矩阵无关）
+        return { main: !!it.main, scale: it.scale == null ? 1 : it.scale, p, want: [w[0] + c[0], w[1] + c[1], w[2] + c[2]] };
+      }) };
+    })()`);
+    let worst = 0, info = "";
+    for (let k = 0; k < Math.min(refl.length, want.pts.length); k++) {
+      const d = refl[k], e = want.pts[k];
+      const w = [0, 1, 2].map(r => d.uRot[r] * e.p[0] * e.scale + d.uRot[3 + r] * e.p[1] * e.scale + d.uRot[6 + r] * e.p[2] * e.scale + d.uShift[r]);
+      const err = Math.max(...w.map((x, i) => Math.abs(x - e.want[i])));
+      if (err > worst) { worst = err; info = ` 实例${k}${e.main ? "(主)" : "(附加)"}`; }
+    }
+    const zOk = mainP.length === want.n && mainP.every(d => Math.abs(d.uZn - want.zn) < 1e-6 && Math.abs(d.uZf - want.zf) < 1e-6);
+    const reflZ = refl.length ? [refl[0].uZn, refl[0].uZf] : null;
+    // 恢复的判据用**调用次序**：主通道每笔绘制之前最近一次 uZn 上传，必须发生在最后一笔倒影绘制之后
+    // （本例倒影范围恰好等于主通道范围，只比数值会误判成"没恢复"）
+    const uniIdx = (d, name) => { for (let k = d.at - 1; k >= 0; k--) { const e = glStat.uni[k]; if (e[0] === name && e[2] === d.prog) return k; } return -1; };
+    const reflLast = refl.length ? Math.max(...refl.map(d => d.at)) : -1;
+    const restored = reflLast >= 0 && mainP.length > 0 && mainP.every(d => uniIdx(d, "uZn") > reflLast && uniIdx(d, "uZf") > reflLast);
+    check("倒影：镜像后的实例位置与「实例模型位置 → 关于台面镜像 → 进视空间」逐项一致（S 必须乘在模型系上）；主通道 uZn/uZf 在倒影之后重新上传过",
+      refl.length === want.n && worst < 1e-4 && zOk && restored,
+      `倒影绘制=${refl.length}/${want.n} 位置偏差 ${worst.toExponential(2)}${info} 主通道[${want.zn.toFixed(4)}, ${want.zf.toFixed(4)}] 倒影[${reflZ && reflZ.map(x => x.toFixed(4)).join(", ")}] 恢复次序=${restored}`);
+  }
+
+  // ④ glDepthRange：主晶体不随整组偏转角公转；附加晶体的顶点全部落在范围内
+  {
+    const r = J(`(() => {
+      const pr = glLastProject, insts = sceneList(state.bg);
+      const mainI = insts.find(x => x.main), extraI = insts.find(x => !x.main);
+      const keep = state.groupYaw;
+      state.groupYaw = 0; const a = glDepthRange(pr, [mainI]);
+      state.groupYaw = 0.8; const b = glDepthRange(pr, [mainI]);
+      const all = glDepthRange(pr, insts);
+      let out = 0, n = 0;
+      for (const p of extraI.geo.P) { const z = pr.DIST - mv(pr.R, scInstPoint(extraI, p))[2]; n++; if (z < all[0] || z > all[1]) out++; }
+      state.groupYaw = keep;
+      return { a, b, all, out, n };
+    })()`);
+    check("glDepthRange：主晶体的深度范围不随整组偏转角变（主晶体是轴心、不公转），附加晶体的顶点全部落在范围内",
+      r.a[0] === r.b[0] && r.a[1] === r.b[1] && r.out === 0 && r.n > 0, JSON.stringify(r));
+  }
+
+  // ⑤ sceneList 按相机系深度排序（远的先画）：整组旋转后按公转后的位置排，不是按模型系 pos
+  {
+    const r = J(`(() => {
+      const keepQ = state.quat.slice();
+      state.quat = [0, 0, 0, 1];                       // 相机正对：模型系 +z 离相机更近
+      const order = (pos, gy) => {
+        state.groupYaw = gy;
+        const e = mkExtra("pyrite"); e.pos = pos; e.scale = 0.5; e.yaw = 0; state.extras = [e];
+        return sceneList(state.bg).map(it => it.main ? "M" : "E").join("");
+      };
+      const out = { far: order([0, 0, -1.5], 0), near: order([0, 0, 1.5], 0), side: order([1.5, 0, 0], 0.8), farG: order([0, 0, -1.5], 0.8), nearG: order([0, 0, 1.5], 0.8) };
+      state.groupYaw = 0; state.extras = []; state.quat = keepQ;
+      return out;
+    })()`);
+    check("sceneList 按相机系深度排序（远的先画）：整组旋转后仍按公转后的位置排（side 那条只有带 groupYaw 才排得对）",
+      r.far === "EM" && r.near === "ME" && r.side === "EM" && r.farG === "EM" && r.nearG === "ME", JSON.stringify(r));
+  }
+
+  // ⑥ 自然摆放：GEO.P 的每个顶点都要跟着转（含只属于被滤掉面的顶点）
+  {
+    const r = J(`(() => {
+      const keep = { mi: state.mineralId, hi: state.habitId, mk: state.mask, bg: state.bg, onTable: state.onTable, rest: state.restPose, ts: state.twinShow, tp: state.twinSplit };
+      const cfgs = [
+        { mi: "quartz", hi: "japan-twin", mk: 7, ts: "both", tp: 0.5 },      // 拆解：B 体带偏移的新点不在 P 里
+        { mi: "fluorite", hi: "penetration-twin", mk: 1, ts: "A", tp: 0 },    // 只看 A：并集删掉的 hid 面与 B 的顶点
+        { mi: "quartz", hi: "japan-twin", mk: 7, ts: "A", tp: 0 },
+      ];
+      const key = (p) => p.map(x => x.toFixed(9)).join(",");
+      let out = null;
+      for (const c of cfgs) {
+        selectMineral(c.mi); state.habitId = c.hi; state.mask = c.mk; state.twinShow = c.ts; state.twinSplit = c.tp;
+        state.bg = "paper"; state.onTable = true; state.restPose = true;
+        rebuildGeometry();
+        const Rr = GEO.restRot, P1 = GEO.P.map(p => p.slice());
+        const used = new Set(); for (const f of GEO.faces) for (const p of f.pts) used.add(p);
+        const unref = GEO.P.filter(p => !used.has(p)).length;
+        if (!Rr || !unref) continue;
+        /* "原顶点"取变体数据本身（v.v），不是关掉自然摆放重建出来的几何——
+           有截断平底的外形关掉摆放也照样是"平底朝下"，拿它当原顶点会多转一次。 */
+        const vv = variant().v, P0 = [];
+        for (let i = 0; i < vv.length; i += 3) P0.push([vv[i], vv[i + 1], vv[i + 2]]);
+        const a = P1.map(key).sort(), b = P0.map(p => key(mv(Rr, p))).sort();
+        out = { cfg: c.mi + "/" + c.hi + "/ts=" + c.ts + "/split=" + c.tp, rot: true, n0: P0.length, n1: P1.length, unref, same: a.length === b.length && a.every((k, i) => k === b[i]) };
+        break;
+      }
+      selectMineral(keep.mi); state.habitId = keep.hi; state.mask = keep.mk; state.bg = keep.bg; state.onTable = keep.onTable; state.restPose = keep.rest; state.twinShow = keep.ts; state.twinSplit = keep.tp;
+      rebuildGeometry();
+      return out || { rot: false };
+    })()`);
+    check("自然摆放：GEO.P 的**每个**顶点都是原顶点转出来的（含只属于被滤掉面的顶点）——旧版漏转会让落桌高度/深度范围/包围盒整体偏",
+      !!r.rot && r.unref > 0 && r.same && r.n0 === r.n1, JSON.stringify(r));
+  }
+
+  // ⑦ geoForExtra 借全局 state 重建后必须完整还原
+  {
+    const r = J(`(() => {
+      selectMineral("fluorite"); state.habitId = "cube"; state.mask = 1; state.inclusion = "bubble"; state.bg = "void"; state.onTable = false; rebuildGeometry();
+      const snap = () => ({ mi: state.mineralId, hi: state.habitId, mk: state.mask, ts: state.twinShow, tp: state.twinSplit, n: GEO.faces.length, stamp: GEO.stamp, inc: INC.length });
+      const before = snap();
+      const e = mkExtra("quartz"); e.habitId = "prismatic"; e.mask = 7;
+      const g = geoForExtra(e);
+      const after = snap();
+      state.inclusion = "none"; buildInclusions();
+      return { before, after, gFaces: g ? g.faces.length : -1, same: JSON.stringify(before) === JSON.stringify(after) };
+    })()`);
+    check("geoForExtra 借全局 state 重建后完整还原（矿物/外形/掩码/几何戳/内含物），主晶体一个字节都没动", r.same && r.gFaces === 18, JSON.stringify(r));
+  }
+
+  // ⑧ 内含物取向跟着自然摆放转
+  {
+    const r = J(`(() => {
+      const keep = { bg: state.bg, onTable: state.onTable, rest: state.restPose, inc: state.inclusion };
+      selectMineral("quartz"); state.habitId = "prismatic"; state.mask = 7; state.bg = "paper"; state.onTable = true; state.restPose = true; state.inclusion = "rutile";
+      rebuildGeometry();
+      const cAx = axesVectors().find(a => a.label === "c");
+      const cRaw = unit(cAx.v), cRot = unit(mv(GEO.restRot, cAx.v));
+      // 针体是六方柱 + 两个端面：法线法会把 8/14 个端面算成"平行"，所以直接量点云主轴
+      const pts = []; for (const f of INC) for (const p of f.pts) pts.push(p);
+      const m = [0, 1, 2].map(i => pts.reduce((a, p) => a + p[i], 0) / Math.max(1, pts.length));
+      const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (const p of pts) { const d = [p[0] - m[0], p[1] - m[1], p[2] - m[2]]; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] += d[i] * d[j]; }
+      let ax = [0.31, 0.52, 0.79];
+      for (let k = 0; k < 200; k++) { const w = [0, 1, 2].map(i => C[i][0] * ax[0] + C[i][1] * ax[1] + C[i][2] * ax[2]); ax = unit(w); }
+      const angTo = (a) => Math.acos(Math.max(-1, Math.min(1, Math.abs(dot(ax, a))))) * 180 / Math.PI;
+      const mean = (v) => INC.reduce((a, f) => a + Math.abs(dot(f.n, v)), 0) / Math.max(1, INC.length);
+      const out = { n: INC.length, pts: pts.length, rot: !!GEO.restRot, tilt: Math.acos(Math.max(-1, Math.min(1, dot(cRaw, cRot)))) * 180 / Math.PI,
+        axRaw: angTo(cRaw), axRot: angTo(cRot), raw: mean(cRaw), rotated: mean(cRot) };
+      state.bg = keep.bg; state.onTable = keep.onTable; state.restPose = keep.rest; state.inclusion = keep.inc; rebuildGeometry();
+      return out;
+    })()`);
+    check("内含物取向跟着自然摆放转：针状包体的点云主轴贴着躺倒后的 c 轴（不是原始 c 轴）；法线均值同理",
+      r.n > 0 && r.rot && r.tilt > 20 && r.axRot < 40 && r.axRaw > 50 && r.rotated > r.raw, JSON.stringify(r));
+  }
+
+  // ⑨ crystalPath / paintTint 用的是这颗实例的几何与投影
+  {
+    const r = J(`(() => {
+      selectMineral("fluorite"); state.habitId = "cube"; state.mask = 1; rebuildGeometry();
+      const e = mkExtra("quartz"); e.habitId = "prismatic"; e.mask = 7; e.pos = [0.8, 0, 0]; e.scale = 0.6; e.yaw = 0.5; state.extras = [e];
+      const it = sceneList(state.bg).find(x => !x.main);
+      const pr = makeProject(glLastOpts), proj = (p) => pr(instXform(it, p));
+      let sub = 0;
+      const g = new Proxy({}, { get: (t, k) => (k === "moveTo" ? () => { sub++; } : () => {}), set: () => true });
+      crystalPath(g, proj, it.geo, "both");
+      let grad = null;
+      const g2 = new Proxy({}, { get: (t, k) => (k === "createRadialGradient" ? (x, y, r0, x2, y2, rr) => { grad = [x, y, rr]; return { addColorStop() {} }; } : () => {}), set: () => true });
+      paintTint(g2, proj, { alpha: 0.5 }, it.geo, "both", [0.5, 0.5, 0.5]);
+      const xs = it.geo.P.map(p => proj(p)[0]), ys = it.geo.P.map(p => proj(p)[1]);
+      const boxC = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+      const out = { sub, faces: it.geo.faces.length, mainFaces: GEO.faces.length, grad, boxC };
+      state.extras = [];
+      return out;
+    })()`);
+    check("crystalPath / paintTint 用的是**这颗**实例的几何与投影（不是主晶体的）：路径数 = 实例面数，渐变中心 = 实例外框中心",
+      r.sub === r.faces && r.faces !== r.mainFaces && !!r.grad && Math.abs(r.grad[0] - r.boxC[0]) < 1e-6 && Math.abs(r.grad[1] - r.boxC[1]) < 1e-6, JSON.stringify(r));
+  }
+
+  // ⑩ 晶纹方向在模型系里算（与 c 轴、与面法线都垂直），再过实例变换投影
+  {
+    const r = J(`(() => {
+      const keepQ = state.quat.slice();
+      state.quat = qNorm([0.25, 0.35, 0.1, 0.9]);        // 相机必须明显偏转：R=I 时旧版与新版方向相同，断言会变空
+      selectMineral("fluorite"); state.habitId = "cube"; state.mask = 1; rebuildGeometry();
+      const e = mkExtra("quartz"); e.habitId = "prismatic"; e.mask = 7; e.pos = [0.8, 0, 0]; e.scale = 0.6; e.yaw = 0.7; state.extras = [e];
+      const it = sceneList(state.bg).find(x => !x.main);
+      const pr = makeProject(glLastOpts), R = pr.R, proj = (p) => pr(instXform(it, p));
+      const spec = STRIATION["quartz"];
+      const f = it.geo.faces.find(x => x.form === spec.form);
+      const pts = f.pts.map(proj);
+      const segs = []; let mv0 = null;
+      const g = new Proxy({}, { get: (t, k) => {
+        if (k === "moveTo") return (x, y) => { mv0 = [x, y]; };
+        if (k === "lineTo") return (x, y) => { if (mv0) segs.push([mv0, [x, y]]); };
+        return () => {};
+      }, set: () => true });
+      const rest = it.geo.restRot;
+      const ax = rest ? mv(rest, [0, 0, 1]) : [0, 0, 1];
+      const d = cross(ax, f.n), dl = Math.hypot(d[0], d[1], d[2]), dir = d.map(x => x / dl);
+      const wn = mv(R, rotYv(f.n, it.yaw));
+      // 与 paintFaces2D 同参：project 是**裸**投影器，drawStriations 自己对附加晶体套 instXform
+      drawStriations(g, { f, wn, cw: mv(R, scInstPoint(it, f.c)) }, pts, R, pr, it);
+      const s = segs.filter(q => Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) > 1).pop();   // 最后一条亮纹（暗纹两端重合，长度为 0）
+      const got = s ? [s[1][0] - s[0][0], s[1][1] - s[0][1]] : [0, 0];
+      const p0 = proj(f.c), p1 = proj([f.c[0] + dir[0] * 0.35, f.c[1] + dir[1] * 0.35, f.c[2] + dir[2] * 0.35]);
+      const want = [p1[0] - p0[0], p1[1] - p0[1]];
+      const dv = cross(mv(R, ax), wn);                    // 旧版：方向在视空间算，却加到模型系面心上
+      const o1 = proj([f.c[0] + dv[0] * 0.35, f.c[1] + dv[1] * 0.35, f.c[2] + dv[2] * 0.35]);
+      const old = [o1[0] - p0[0], o1[1] - p0[1]];
+      const ang = (u, v) => Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]))))) * 180 / Math.PI;
+      const out = { segs: segs.length, dWant: ang(got, want), dOld: ang(got, old) };
+      state.extras = []; state.quat = keepQ; rebuildGeometry();
+      return out;
+    })()`);
+    check("晶纹方向在模型系里算（与 c 轴、与面法线都垂直）再过实例变换投影；旧版多转一次相机旋转，方向差一个明显角度",
+      r.segs >= 4 && r.dWant < 0.5 && r.dOld > 15, JSON.stringify(r));
+  }
+
+  // ⑪ 附加晶体的 2D 兜底配色与 GL 同源（都用 sceneList 给的 cm/uni = 矿物代表色）
+  {
+    const r = J(`(() => {
+      selectMineral("fluorite"); state.habitId = "cube"; state.mask = 1; rebuildGeometry();
+      const e = mkExtra("diamond"); e.pos = [0.8, 0, 0]; e.scale = 0.6; state.extras = [e];
+      const it = sceneList(state.bg).find(x => !x.main);
+      const calls = [];
+      const orig = faceColorOf;
+      faceColorOf = function (f, cm, uni) { calls.push({ cm, uni }); return orig(f, cm, uni); };
+      const g = new Proxy({}, { get: () => () => {}, set: () => true });
+      try { paintFaces2D(g, glLastOpts, makeProject(glLastOpts), it.M, it); } finally { faceColorOf = orig; }
+      const d = glInstData(it).data;
+      const want = orig(it.geo.faces[0], it.cm, it.uni);
+      const out = { calls: calls.slice(0, 4), n: calls.length, cm: it.cm, uni: it.uni, def: extraMineral(it.e).defColor, glCol: [d[6], d[7], d[8]], want };
+      state.extras = [];
+      return out;
+    })()`);
+    check("附加晶体的 2D 兜底配色与 GL 同源（都用 sceneList 给的 cm/uni = 矿物代表色），不再自己挑第一个非无色",
+      r.n > 0 && r.calls.every(c => c.cm === "mineral" && c.uni === r.uni) && r.uni === r.def
+      && Math.abs(r.glCol[0] - r.want[0]) < 1e-6 && Math.abs(r.glCol[1] - r.want[1]) < 1e-6 && Math.abs(r.glCol[2] - r.want[2]) < 1e-6, JSON.stringify(r));
+  }
+
+  // ⑫ 导出尺寸真的跟着"尺寸"按钮走；横版/竖版都不再让 paint 重复画背景与台面
+  {
+    const r = J(`(() => {
+      const keep = { a: state.exp.aspect, w: state.exp.w };
+      const out = {};
+      for (const [a, w] of [["4:3", undefined], ["4:3", 900], ["4:3", 2000], ["16:9", undefined], ["9:16", undefined]]) {
+        state.exp.aspect = a; state.exp.w = w; out[a + "@" + w] = exportSize();
+      }
+      const seen = [];
+      const orig = paint;
+      paint = function (g, o) { seen.push({ noBg: !!o.noBg, noTable: !!o.noTable, bg: o.bg }); return orig(g, o); };
+      try { for (const a of ["16:9", "4:3", "9:16"]) { state.exp.aspect = a; buildExportCanvas(); } }
+      finally { paint = orig; state.exp.aspect = keep.a; state.exp.w = keep.w; }
+      return { out, seen, bg: state.exp.bg };
+    })()`);
+    check("导出尺寸跟着尺寸按钮走（900/2000 等比缩放，默认档逐位不变）；三种画幅都不再让 paint 重复画背景/台面",
+      JSON.stringify(r.out["4:3@undefined"]) === "[1400,1050]" && JSON.stringify(r.out["4:3@900"]) === "[900,675]" && JSON.stringify(r.out["4:3@2000"]) === "[2000,1500]"
+      && JSON.stringify(r.out["16:9@undefined"]) === "[1920,1080]" && JSON.stringify(r.out["9:16@undefined"]) === "[1080,1920]"
+      && r.seen.length === 3 && r.seen.every(s => s.noBg && s.noTable && s.bg === r.bg), JSON.stringify(r));
+  }
+
+  // ⑬ 转台 + 光源绕行同时开时一帧只画一次
+  {
+    run(`location.hash = "#/m/pyrite"; applyRoute();`);
+    const r = J(`(() => {
+      const keep = { spin: state.spin, turn: state.turntable, lm: state.lightMove, q: state.quat.slice() };
+      let n = 0; const orig = draw;
+      draw = function () { n++; return orig.apply(null, arguments); };
+      const count = (spin, turn, lm) => { state.spin = spin; state.turntable = turn; state.lightMove = lm; n = 0; loop(); return n; };
+      try { return { idle: count(false, false, false), spin: count(true, false, false), turn: count(false, true, false), light: count(false, false, true), both: count(false, true, true), all: count(true, true, true) }; }
+      finally { draw = orig; state.spin = keep.spin; state.turntable = keep.turn; state.lightMove = keep.lm; state.quat = keep.q; }
+    })()`);
+    run(STUDIO);
+    check("转台 + 光源绕行同时开时一帧只画一次（旧版每帧两次全量渲染）", r.idle === 0 && r.spin === 1 && r.turn === 1 && r.light === 1 && r.both === 1 && r.all === 1, JSON.stringify(r));
+  }
+
+  // ⑭ renderThumb 借全局 state 画完必须整体还原
+  {
+    const r = J(`(() => {
+      selectMineral("fluorite"); state.habitId = "cube"; state.mask = 1; state.bg = "void"; state.onTable = false; rebuildGeometry();
+      const snap = () => ({ mi: state.mineralId, hi: state.habitId, mk: state.mask, bg: state.bg, uni: state.uniform, cm: state.colorMode,
+                            q: JSON.stringify(state.quat), n: GEO.faces.length, stamp: GEO.stamp, inc: INC.length, l0: LIGHTS[0].col.join(), l1: LIGHTS[1].col.join() });
+      const before = snap();
+      const m = DATA.minerals.find(x => x.id === "quartz"), h = m.habits.find(x => x.id === "prismatic");
+      const cnv = renderThumb(m, h);
+      const after = snap();
+      return { same: JSON.stringify(before) === JSON.stringify(after), w: cnv.width, h: cnv.height, n: before.n };
+    })()`);
+    check("renderThumb 借全局 state 画完必须整体还原（矿物/外形/掩码/背景/配色/姿态/几何戳/内含物/灯色），否则卡片墙之后主晶体变成别的矿物",
+      r.same && r.w === 240 && r.h === 180 && r.n === 6, JSON.stringify(r));
+  }
+
+  // ⑮ GL 顶点缓冲缓存按帧淘汰
+  {
+    const r = J(`(() => {
+      selectMineral("fluorite"); state.habitId = "cube"; state.extras = []; state.bg = "void"; state.onTable = false;
+      const n0 = GL_BUF_CACHE.size;
+      for (let i = 0; i < 72; i++) { state.mask = 1 + (i % 2); rebuildGeometry(); draw(); }
+      const used = [...GL_USED];
+      return { n0, n1: GL_BUF_CACHE.size, used: used.length, allKept: used.every(k => GL_BUF_CACHE.has(k)) };
+    })()`);
+    check("GL 顶点缓冲缓存按帧淘汰：换掩码/拖拆解滑杆不会把缓存堆到上千份，且本帧用到的键一定还在",
+      r.n1 > 0 && r.n1 <= 66 && r.used > 0 && r.allKept, JSON.stringify(r));
+  }
+
+  // ⑯ 其余几处只能做源码级断言的改动
+  {
+    const sc = String(run(`SC_FS`));
+    const hit = {
+      lamp: /else if \(uMat > 4\.5 && uMat < 5\.5\)/.test(sc),
+      sort: /list\.sort\(\(a, b\) => \(a\.rank - b\.rank\) \|\| \(b\.depth - a\.depth\)\)/.test(html),
+      tint: /paintTint\(g, \(p\) => project\(instXform\(it, p\)\), it\.M, it\.geo, "both"/.test(html),
+      zfix: /gl\.uniform1f\(glUni\.uZn, zn\); gl\.uniform1f\(glUni\.uZf, zf\);/.test(html),
+      instCen: /vec2 sc = screen\(uRot \* \(aCen \* uScale\) \+ uShift\);/.test(String(run(`GL_VS`))),
+    };
+    check("源码级：灯具本体 uMat=4 不再落进基岩分支 / 2D 兜底同 rank 按深度降序 / 半透明实例的本体色层用实例投影 / 主通道深度范围重传 / 防裂缝外扩用实例面心",
+      Object.values(hit).every(Boolean), JSON.stringify(hit));
+  }
+
+  run(STUDIO);
+}
+
+/* ── 第四十轮：展示台（矿物页）上的双晶被强制成「单体 A」─────────────────
+   展柜栏的双晶演示框在选到双晶外形时无条件 `state.twinStep = 0; applyTwinStep()`，
+   于是展台上任何双晶都只剩一个个体、还被强制成不透明（萤石/黄铁矿/石英…全中）。
+   修：展台默认不进演示（演示只在用户点了四步按钮之后才生效）；进页一律退出演示/
+   生成演示并复位 twinShow/twinSplit，造型台的残留不再进展台。 */
+{
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+  const SNAP = `(() => ({ habit: state.habitId, show: state.twinShow, split: state.twinSplit, step: state.twinStep,
+    alpha: state.alpha, transp: state.transp, tint: state.twinTint, gen: !!GEN, faces: GEO.faces.length,
+    a: GEO.faces.filter(f => f.indiv === 0).length, b: GEO.faces.filter(f => f.indiv === 1).length }))()`;
+  const pickHabit = (kw) => run(`(() => { const c = document.getElementById("mrHabits").children;
+    const i = c.map(x => x.textContent).findIndex(t => t.includes("${kw}")); if (i < 0) throw new Error("展柜栏没有「${kw}」");
+    c[i].onclick(); })()`);
+  const page = (mi) => run(`location.hash = "#/m/${mi}"; applyRoute();`);
+
+  // ① 展台上每个双晶都是双晶本体：两个个体的面都在，演示没被自动进入，矿物自己的通透度没被覆盖
+  {
+    const cases = [["fluorite", "贯穿双晶"], ["fluorite", "尖晶石律"], ["pyrite", "铁十字"], ["pyrite", "尖晶石律"], ["quartz", "日本律"], ["diamond", "尖晶石律"]];
+    const got = {};
+    let ok = true;
+    for (const [mi, kw] of cases) {
+      page(mi); pickHabit(kw);
+      const r = J(SNAP);
+      got[mi + "/" + kw] = r;
+      // 萤石/水晶是半透明矿物：演示第 1 步会把 alpha 顶成 1（不透明），这里必须还是矿物自己的通透度
+      const translucent = (mi === "fluorite" || mi === "quartz" || mi === "diamond");
+      if (!(r.show === "both" && r.split === 0 && r.step === null && r.a > 0 && r.b > 0 && !r.gen
+            && (!translucent || (r.alpha != null && r.alpha < 1)))) ok = false;
+    }
+    check("展示台上的双晶是双晶本体：选双晶外形后两个个体的面都在（不是只剩单体 A）、不进演示、矿物自己的通透度没被演示覆盖",
+      ok, JSON.stringify(got));
+  }
+
+  // ② 造型台的残留（拆解滑杆 / 只看 A / 生成演示）不进展台
+  {
+    run(`location.hash = "#/studio"; applyRoute(); selectMineral("pyrite"); state.habitId = "iron-cross"; state.mask = defMask(habit()); state.twinSplit = 0.5; state.twinShow = "A"; rebuildGeometry();`);
+    const studio = J(SNAP);
+    page("pyrite"); pickHabit("铁十字");
+    const pg = J(SNAP);
+    run(`location.hash = "#/studio"; applyRoute(); selectMineral("diamond"); state.habitId = "spinel-twin"; state.mask = defMask(habit()); rebuildGeometry(); genDemoStart();`);
+    const genStudio = J(SNAP);
+    page("diamond");
+    const genPage = J(SNAP);
+    check("造型台残留不进展台：拆解 50% + 只看 A、生成演示运行中，进矿物页后都是双晶本体（both / 拆解 0 / GEN 已停）",
+      studio.show === "A" && studio.split === 0.5 && pg.show === "both" && pg.split === 0 && pg.step === null && pg.a > 0 && pg.b > 0
+      && genStudio.gen === true && genPage.gen === false && genPage.show === "both" && genPage.split === 0,
+      JSON.stringify({ studio, pg, genStudio, genPage }));
+  }
+
+  // ③ 展柜栏的四步演示仍然可用，且退出演示时还原
+  {
+    page("pyrite"); pickHabit("铁十字");
+    const base = J(SNAP);
+    run(`document.getElementById("twinStepBtns").children[0].onclick();`);
+    const s0 = J(SNAP);
+    run(`document.getElementById("twinStepBtns").children[3].onclick();`);
+    const s3 = J(SNAP);
+    run(`document.getElementById("twinStepBtns").children[0].onclick();`);      // 再进第 1 步
+    pickHabit("五角十二面体");                                                   // 换外形 = 退出演示
+    const back = J(SNAP);
+    const cap = String(run(`document.getElementById("twinCaption").textContent`));
+    check("展柜栏四步演示仍可用：第 1 步只看单体 A、第 4 步回到双晶本体；换外形即退出演示（不残留 alpha/双色覆盖）",
+      base.show === "both" && s0.show === "A" && s0.step === 0 && s0.b === 0 && s0.a > 0 && s3.show === "both" && s3.step === 3 && s3.a > 0 && s3.b > 0
+      && back.step === null && back.show === "both" && back.split === 0 && back.tint === base.tint && cap.length > 0,
+      JSON.stringify({ base, s0, s3, back, cap }));
+  }
+
+  // ④ 回造型台也要退出演示（不能把演示的 alpha/双色覆盖带回去）
+  {
+    page("pyrite"); pickHabit("铁十字");
+    run(`document.getElementById("twinStepBtns").children[2].onclick();`);      // 穿插视图：alpha=0.5 + 双色
+    const inDemo = J(SNAP);
+    run(`location.hash = "#/studio"; applyRoute();`);
+    const studio = J(SNAP);
+    check("回造型台退出演示：演示里的 alpha=0.5 / 双色覆盖不残留（还原成进演示前的值）",
+      inDemo.step === 2 && inDemo.alpha === 0.5 && studio.step === null && studio.tint === false && studio.show === "both" && studio.split === 0,
+      JSON.stringify({ inDemo, studio }));
+  }
+
+  // ⑤ 源码级：展柜栏不再自动进演示
+  {
+    const src = String(run(`renderMuseumRig`)), enter = String(run(`enterMineralPage`)), reset = String(run(`resetStudio`));
+    const hit = {
+      noAuto: !/\{\s*state\.twinStep = 0;\s*applyTwinStep\(\);/.test(src),      // 注释里引用的旧写法不算
+      caption: /DEMO\.steps\[state\.twinStep == null \? 3 : state\.twinStep\]/.test(src),
+      enterGen: /if \(GEN\) genDemoStop\(\);/.test(enter),
+      enterExit: /state\.twinStep = null; applyTwinStep\(\);/.test(enter),
+      enterReset: /state\.twinShow = "both"; state\.twinSplit = 0;/.test(enter),
+      reset: /state\.twinStep = null; applyTwinStep\(\);/.test(reset),
+    };
+    check("源码级：展柜栏不再自动进双晶演示 / 字幕在未进演示时显示最终形态 / 进矿物页与回造型台都先退出演示", Object.values(hit).every(Boolean), JSON.stringify(hit));
+  }
+
+  run(`location.hash = "#/studio"; applyRoute(); state.twinStep = null; state.twinShow = "both"; state.twinSplit = 0; state.twinTint = false; rebuildGeometry();`);
+}
+
+/* ── 第四十一轮：双晶「浮在台面上方」——接触点集 + 自然摆放两处根因 ─────────
+   用户反馈：双晶形状没问题了，但和桌面接触不踏实，明显浮在台面上方（石英日本律最明显，
+   怎么也应该底接着桌子）。
+   根因 ①：接触求解（scContact / 落桌 / 接触阴影扇面 / AO）用的是 GEO.P——全部变体顶点。
+           并集模式里它含被裁掉的 hid 面的顶点，「只看 A/B」时含另一个体的顶点，拆解模式下
+           又缺另一体位移后的点；接触必须只按真正画出来的顶点算。
+   根因 ②：自然摆放只在「某个晶面朝下且重心投影落在该面内」时才给姿态。穿插/V 形双晶的
+           重心投影落在任何单个晶面之外（石英日本律 54 个面全被否决），于是整块双晶只能
+           金鸡独立：1–2 个顶点着地，其余部分悬在台面上方 0.3–0.9 个单位。
+   修：接触一律改用 drawPts；摆放求解改为「支撑面必须是真支撑面（全部顶点在内侧）+ 支撑
+       多边形取共面点凸包」，非凸形体再追加第二级候选（过凸包棱的切面 = 台面同时托住三个
+       以上顶点），两级统一评分取最优。 */
+{
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+  /* 页面内量当前 GEO 的着地形态：最低点、支撑点/支撑多边形、重心投影是否在内、边距、
+     支撑面是否与某个晶面共面（单晶应当如此；双晶的多点支撑面通常不与任何晶面共面）。 */
+  const MEAS_SRC = `() => {
+    const u = SC_PRE_N;
+    const pts = [], seen = new Set();
+    for (const f of GEO.faces) for (const p of f.pts) {
+      const k = p[0].toFixed(5) + "," + p[1].toFixed(5) + "," + p[2].toFixed(5);
+      if (!seen.has(k)) { seen.add(k); pts.push(p); }
+    }
+    const zs = pts.map(p => dot(p, u));
+    const z0 = Math.min.apply(null, zs);
+    const ext = Math.max.apply(null, pts.map(p => Math.hypot(p[0], p[1], p[2]))) || 1;
+    const eps = 1e-4 * ext;                                           // 与 restRotationOf 的容差一致（顶点按 1e-5 舍入）
+    const sup = pts.filter(p => dot(p, u) - z0 <= eps);
+    const uu = perp(u), vv = cross(u, uu);
+    const poly = scHull2D(sup.map(p => [dot(p, uu), dot(p, vv)]));
+    let V6 = 0, Cx = 0, Cy = 0, Cz = 0;
+    for (const f of GEO.faces) { const q = f.pts;
+      for (let i = 1; i + 1 < q.length; i++) { const a = q[0], b = q[i], c = q[i + 1]; const d = dot(a, cross(b, c));
+        V6 += d; Cx += (a[0] + b[0] + c[0]) * d; Cy += (a[1] + b[1] + c[1]) * d; Cz += (a[2] + b[2] + c[2]) * d; } }
+    const C = Math.abs(V6) > 1e-9 ? [Cx / (4 * V6), Cy / (4 * V6), Cz / (4 * V6)] : null;
+    let stable = false, margin = 0, faceR = 0, hC = 0;
+    if (C && poly && poly.length >= 3) {
+      const cpt = [dot(C, uu), dot(C, vv)];
+      let inn = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if (((yi > cpt[1]) !== (yj > cpt[1])) && (cpt[0] < (xj - xi) * (cpt[1] - yi) / (yj - yi) + xi)) inn = !inn;
+      }
+      stable = inn;
+      let fx = 0, fy = 0;
+      for (const q of poly) { fx += q[0]; fy += q[1]; }
+      fx /= poly.length; fy /= poly.length;
+      faceR = Math.max.apply(null, poly.map(q => Math.hypot(q[0] - fx, q[1] - fy))) || 1e-6;
+      let m = 1e9;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const x1 = poly[j][0], y1 = poly[j][1], x2 = poly[i][0], y2 = poly[i][1];
+        const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+        const t = l2 ? clamp(((cpt[0] - x1) * dx + (cpt[1] - y1) * dy) / l2, 0, 1) : 0;
+        m = Math.min(m, Math.hypot(cpt[0] - x1 - t * dx, cpt[1] - y1 - t * dy));
+      }
+      margin = m; hC = dot(C, u) - z0;
+    }
+    let onFace = false;
+    for (const f of GEO.faces) {
+      const n = unit(f.n), off = dot(n, f.pts[0]);
+      if (Math.abs(off + z0) <= eps && Math.abs(dot(n, u) + 1) <= 1e-6) { onFace = true; break; }
+    }
+    const ok = !!GEO.restRot && stable && sup.length >= 3 && !!poly && poly.length >= 3 && margin >= 0.10 * faceR;
+    return { ok, restRot: !!GEO.restRot, z0: +z0.toFixed(4), nSup: sup.length, polyN: poly ? poly.length : 0,
+             stable, margin: +margin.toFixed(4), faceR: +faceR.toFixed(4), hC: +hC.toFixed(4), onFace, faces: GEO.faces.length };
+  }`;
+  const setCase = (mi, hid, extra = "") => run(`(() => {
+    selectMineral("${mi}"); state.habitId = "${hid}"; state.mask = defMask(habit());
+    state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null;
+    state.bg = "wood"; state.onTable = true; state.restPose = true;
+    ${extra}
+    rebuildGeometry();
+  })()`);
+
+  // ① 接触只按绘制出来的顶点算：只看 A / 拆解 50% 时台面都贴着画出来的那部分
+  {
+    const CONTACT = `(() => {
+      const insts = sceneList("wood");
+      const c = scContact({ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] }, insts);
+      let dDraw = 1e9, dAll = 1e9;
+      for (const it of insts) {
+        if (!it.geo) continue;
+        for (const p of (it.geo.drawPts || [])) dDraw = Math.min(dDraw, dot(scInstPoint(it, p), SC_PRE_N));
+        for (const p of it.geo.P) dAll = Math.min(dAll, dot(scInstPoint(it, p), SC_PRE_N));
+      }
+      return { d: +c.d.toFixed(6), dDraw: +dDraw.toFixed(6), dAll: +dAll.toFixed(6), nInst: insts.length,
+               drawPts: (GEO.drawPts || []).length, P: GEO.P.length };
+    })()`;
+    const got = {};
+    let ok = true, worst = null;
+    const habs = [["quartz", "japan-twin"], ["pyrite", "iron-cross"], ["fluorite", "penetration-twin"], ["orthoclase", "carlsbad-twin"]];
+    const modes = [["both", 0], ["A", 0], ["B", 0], ["both", 0.5], ["A", 0.5], ["B", 0.5]];
+    for (const [mi, hid] of habs) for (const [show, split] of modes) for (const rest of [true, false]) {
+      setCase(mi, hid, `state.twinShow = "${show}"; state.twinSplit = ${split}; state.restPose = ${rest};`);
+      const r = J(CONTACT);
+      const tag = `${mi}/${hid} ${show}/${split}${rest ? "" : " 不摆放"}`;
+      got[tag] = r;
+      if (Math.abs(r.d - r.dDraw) > 1e-6) ok = false;               // 接触必须等于绘制点的最低点
+      if (show === "both" && split === 0 && Math.abs(r.dDraw - r.dAll) > 1e-6) ok = false;   // 并集：两者本来就该相等
+      const gap = r.dDraw - r.dAll;                                 // 旧代码（按 P）会把台面放低多少
+      if (!worst || gap > worst.gap) worst = { tag, gap: +gap.toFixed(4) };
+    }
+    check("接触求解只用绘制出来的顶点：只看 A / 只看 B / 拆解（摆放开与关）时台面都贴着画出来的那部分；旧代码按 GEO.P 算至少有一种情况会把台面放错",
+      ok && worst.gap > 0.05, JSON.stringify({ worst, n: Object.keys(got).length, sample: got }));
+  }
+
+  // ② 每个双晶外形（默认变体）都有稳定的多点支撑姿态
+  {
+    const cases = [["quartz", "japan-twin"], ["quartz", "brazil-twin"], ["quartz", "dauphine-twin"],
+                   ["pyrite", "iron-cross"], ["pyrite", "spinel-twin"], ["fluorite", "penetration-twin"],
+                   ["fluorite", "spinel-twin"], ["diamond", "spinel-twin"], ["spinel", "spinel-twin"],
+                   ["orthoclase", "carlsbad-twin"], ["orthoclase", "baveno-twin"], ["orthoclase", "manebach-twin"]];
+    const got = {};
+    let ok = true;
+    for (const [mi, hid] of cases) {
+      setCase(mi, hid);
+      const r = J(`(${MEAS_SRC})()`);
+      got[mi + "/" + hid] = r;
+      if (!r.ok) ok = false;
+    }
+    check("双晶在桌面上有稳定的多点支撑姿态：每个双晶外形都拿到 restRot，着地点 ≥3 个、支撑多边形 ≥3 边、重心投影在多边形内且离边 ≥10% 面半径",
+      ok, JSON.stringify(got));
+  }
+
+  // ③ 全外形 × 全变体扫描：双晶一个都不能漏；凸单晶仍然只按晶面躺倒（第二级不改变它们）
+  {
+    const res = J(`(() => {
+      const meas = ${MEAS_SRC};
+      const out = { twinVar: 0, twinBad: [], singleVar: 0, singleOdd: [], singleNoPose: [], twinMinMargin: 1e9 };
+      for (const m of DATA.minerals) {
+        selectMineral(m.id);
+        for (const h of m.habits) {
+          state.habitId = h.id;
+          for (const k of Object.keys(h.variants)) {
+            state.mask = parseInt(k, 2);
+            state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null;
+            state.bg = "wood"; state.onTable = true; state.restPose = true;
+            rebuildGeometry();
+            const tag = m.id + "/" + h.id + "#" + k;
+            if (!GEO || !GEO.faces.length) { (h.twin ? out.twinBad : out.singleOdd).push({ tag, err: "GEO 空" }); continue; }
+            const r = meas();
+            if (h.twin) {
+              out.twinVar++;
+              out.twinMinMargin = Math.min(out.twinMinMargin, r.margin);
+              if (!r.ok) out.twinBad.push(Object.assign({ tag }, r));
+            } else {
+              out.singleVar++;
+              if (!r.restRot) out.singleNoPose.push(tag);
+              else if (!(r.stable && r.onFace && r.margin >= 0.10 * r.faceR)) out.singleOdd.push(Object.assign({ tag }, r));
+            }
+          }
+        }
+      }
+      return out;
+    })()`);
+    check("全外形 × 全变体扫描：所有双晶变体都稳定着地（多点支撑），凸单晶仍然只按晶面躺倒、姿态不变",
+      res.twinBad.length === 0 && res.singleOdd.length === 0 && res.twinVar > 0 && res.singleVar > 0,
+      JSON.stringify({ twinVar: res.twinVar, twinMinMargin: res.twinMinMargin, twinBad: res.twinBad,
+                       singleVar: res.singleVar, singleOdd: res.singleOdd, singleNoPose: res.singleNoPose }));
+  }
+
+  run(`location.hash = "#/studio"; applyRoute(); selectMineral("fluorite"); state.habitId = "cube"; state.mask = defMask(habit());
+       state.bg = "void"; state.onTable = false; state.restPose = true;
+       state.twinStep = null; state.twinShow = "both"; state.twinSplit = 0; state.twinTint = false; rebuildGeometry();`);
+}
+
+
+/* ── §42 日本律双晶平底贴桌 + 变种习性的典型颜色 ────────────────────────────
+   用户反馈 ①：日本律双晶明明是 ✓ 形、底部是平的，平底就该默认贴着台面。
+   用户反馈 ②：石榴石 / 绿柱石的变种外形差别不大、颜色差别很大，默认染色要跟着变种走
+             （海蓝宝石型=海蓝、祖母绿型=祖母绿绿、摩根石型=粉；铁铝榴石型=黑红、
+               翠榴石型=绿、锰铝榴石型=橙黄）。沙弗莱（tsavorite）本项目没有这个习性。 */
+{
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+
+  // ① 日本律双晶：切口面（form === -2）朝正下、全部着地点都在切口上、两臂朝上张开
+  {
+    const r = J(`(() => {
+      selectMineral("quartz"); state.habitId = "japan-twin"; state.mask = defMask(habit());
+      state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null;
+      state.bg = "wood"; state.onTable = true; state.restPose = true; rebuildGeometry();
+      const u = SC_PRE_N;
+      const caps = GEO.faces.filter(f => f.form === -2);
+      const capPts = new Set();
+      for (const f of caps) for (const p of f.pts) capPts.add(p);
+      const capN = caps.length ? unit(caps[0].n) : null;
+      let z0 = 1e9;
+      for (const p of GEO.drawPts) z0 = Math.min(z0, dot(p, u));
+      const ext = Math.max.apply(null, GEO.drawPts.map(p => Math.hypot(p[0], p[1], p[2]))) || 1;
+      const low = GEO.drawPts.filter(p => dot(p, u) - z0 <= 1e-4 * ext);
+      const lowOnCap = low.filter(p => capPts.has(p));
+      const top = [[-1e9, null], [-1e9, null]];
+      for (const f of GEO.faces) {
+        if (f.form === -2) continue;
+        const i = f.indiv === 1 ? 1 : 0;
+        for (const p of f.pts) { const z = dot(p, u); if (z > top[i][0]) top[i] = [z, p]; }
+      }
+      const hz = (p) => { const k = dot(p, u); return [p[0] - k * u[0], p[1] - k * u[1], p[2] - k * u[2]]; };
+      const a = top[0][1] ? hz(top[0][1]) : null, b = top[1][1] ? hz(top[1][1]) : null;
+      const sep = a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) : 0;
+      return { restRot: !!GEO.restRot, capFaces: caps.length, capNdotUp: capN ? +dot(capN, u).toFixed(6) : null,
+               low: low.length, lowOnCap: lowOnCap.length, z0: +z0.toFixed(4),
+               armA: +top[0][0].toFixed(4), armB: +top[1][0].toFixed(4), armSep: +sep.toFixed(4) };
+    })()`);
+    check("日本律双晶默认平底贴桌：切口面（form=-2）朝正下、全部着地点都在切口上、两臂顶端明显高于切口且水平分开（V 形朝上张开）",
+      r.restRot && r.capFaces > 0 && Math.abs(r.capNdotUp + 1) < 1e-6 && r.low >= 3 && r.lowOnCap === r.low
+      && r.armA - r.z0 > 0.5 && r.armB - r.z0 > 0.5 && r.armSep > 1.0, JSON.stringify(r));
+  }
+
+  // ② 变种习性的典型颜色：造型台 / 卡片墙 / 缩略图 / 展台 / 附加晶体五条路径都要跟着变种走
+  {
+    const r = J(`(() => {
+      const out = { colored: [], missingSwatch: [], studio: {}, plain: null, browse: null, thumb: null, museum: null, extra: null };
+      for (const m of DATA.minerals) for (const h of m.habits) if (h.color) {
+        out.colored.push(m.id + "/" + h.id + "=" + h.color);
+        if (!(m.colors || []).some(c => c.hex === h.color)) out.missingSwatch.push(m.id + "/" + h.id);
+      }
+      // 造型台：点外形按钮（桩的 innerHTML 不产 textContent，按索引定位）
+      const cases = [["beryl", "emerald"], ["beryl", "aquamarine"], ["beryl", "morganite"],
+                     ["garnet", "almandine"], ["garnet", "demantoid"], ["garnet", "spessartine"]];
+      for (const [mi, hid] of cases) {
+        selectMineral(mi);
+        const hs = mineral().habits, i = hs.findIndex(h => h.id === hid);
+        [...document.getElementById("habits").children][i].onclick();
+        let onSw = null;
+        for (const s of document.getElementById("swatches").children) if (s.className.indexOf(" on") >= 0) onSw = s.style.background;
+        out.studio[mi + "/" + hid] = { want: hs[i].color, uni: state.uniform, cm: state.colorMode, onSw };
+      }
+      // 没写 color 的习性：退回矿物代表色
+      selectMineral("beryl");
+      out.plain = { habit: state.habitId, uni: state.uniform, def: mineral().defColor };
+      // 卡片墙：点晶体卡直接带变种色
+      location.hash = "#/browse"; applyRoute();
+      let card = null;
+      for (const c of document.getElementById("browseGrid").children)
+        if (c.className === "bcard" && c.title && c.title.indexOf("绿柱石 · 祖母绿型") >= 0) card = c;
+      if (card) { card.onclick(); out.browse = { habit: state.habitId, uni: state.uniform, cm: state.colorMode }; }
+      // 缩略图：借全局 state 画的那一刻必须已经是变种色
+      const orig = paintFaces2D; let seen = null;
+      paintFaces2D = function () { seen = state.uniform; return orig.apply(this, arguments); };
+      const mB = DATA.minerals.find(m => m.id === "beryl");
+      renderThumb(mB, mB.habits.find(h => h.id === "emerald"));
+      paintFaces2D = orig;
+      out.thumb = { seen, want: "#1e9b62" };
+      // 展台：习性选择器换外形同样换色
+      location.hash = "#/m/beryl"; applyRoute();
+      const mb = [...document.getElementById("mrHabits").children].find(b => b.textContent === "摩根石型（板状）");
+      if (mb) { mb.onclick(); out.museum = { habit: state.habitId, uni: state.uniform, cm: state.colorMode }; }
+      // 附加晶体：变种外形带自己的颜色
+      location.hash = "#/studio"; applyRoute();
+      selectMineral("quartz"); state.extras = [];
+      const e = mkExtra("beryl"); e.habitId = "aquamarine"; state.extras.push(e);
+      const it = sceneList("void").find(x => !x.main);
+      out.extra = it ? { cm: it.cm, uni: it.uni } : null;
+      state.extras = [];
+      return out;
+    })()`);
+    const st = r.studio;
+    const okStudio = Object.keys(st).length === 6
+      && Object.keys(st).every(k => st[k].uni === st[k].want && st[k].cm === "mineral" && st[k].onSw === st[k].want);
+    check("变种习性默认染该变种的典型颜色：造型台点外形 / 卡片墙 / 缩略图 / 展台习性选择 / 附加晶体五条路径都跟着变种走，颜色在色块列表里（UI 能高亮）",
+      r.colored.length === 6 && r.missingSwatch.length === 0 && okStudio
+      && r.plain.uni === r.plain.def
+      && r.browse && r.browse.habit === "emerald" && r.browse.uni === "#1e9b62" && r.browse.cm === "mineral"
+      && r.thumb.seen === r.thumb.want
+      && r.museum && r.museum.habit === "morganite" && r.museum.uni === "#e790b3" && r.museum.cm === "mineral"
+      && r.extra && r.extra.cm === "mineral" && r.extra.uni === "#5cb3d6",
+      JSON.stringify(r));
+  }
+
+  run(`location.hash = "#/studio"; applyRoute(); selectMineral("fluorite"); state.habitId = "cube"; state.mask = defMask(habit());
+       state.bg = "void"; state.onTable = false; state.restPose = true;
+       state.twinStep = null; state.twinShow = "both"; state.twinSplit = 0; state.twinTint = false; rebuildGeometry();`);
+}
+
+
+/* ── §43 作者切出来的平底 = 模型的标准朝向（无台场景也平底朝下，只看 A/B 同向）──
+   用户反馈：造型台（无台悬浮）里日本律双晶仍是"切口朝上"的 Λ，问"把模型本身反过来是不是就解决了"。
+   结论：单纯翻 180° 不够——截断面与 c 轴成 42.3°，翻 180° 后平底只是从"朝上"变成"朝下偏 42.3°"；
+         要正好贴地得绕 V 形平面的法线转 137.7°（baseRotationOf，与自然摆放同一套 qAxis）。 */
+{
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+
+  // ① 无台场景：切口朝正下、全部最低点都在切口上、两臂朝上张开；模型系里切口法线原本朝上偏 42.3°
+  {
+    const r = J(`(() => {
+      selectMineral("quartz"); state.habitId = "japan-twin"; state.mask = defMask(habit());
+      state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null;
+      state.bg = "void"; state.onTable = false; state.restPose = false; rebuildGeometry();
+      const u = SC_PRE_N;
+      const caps = GEO.faces.filter(f => f.form === -2);
+      const capPts = new Set();
+      for (const f of caps) for (const p of f.pts) capPts.add(p);
+      const capN = caps.length ? unit(caps[0].n) : null;
+      let z0 = 1e9;
+      for (const p of GEO.drawPts) z0 = Math.min(z0, dot(p, u));
+      const ext = Math.max.apply(null, GEO.drawPts.map(p => Math.hypot(p[0], p[1], p[2]))) || 1;
+      const low = GEO.drawPts.filter(p => dot(p, u) - z0 <= 1e-4 * ext);
+      const lowOnCap = low.filter(p => capPts.has(p));
+      const top = [[-1e9, null], [-1e9, null]];
+      for (const f of GEO.faces) {
+        if (f.form === -2) continue;
+        const i = f.indiv === 1 ? 1 : 0;
+        for (const p of f.pts) { const z = dot(p, u); if (z > top[i][0]) top[i] = [z, p]; }
+      }
+      const hz = (p) => { const k = dot(p, u); return [p[0] - k * u[0], p[1] - k * u[1], p[2] - k * u[2]]; };
+      const a = top[0][1] ? hz(top[0][1]) : null, b = top[1][1] ? hz(top[1][1]) : null;
+      const sep = a && b ? Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) : 0;
+      /* 模型系（未旋转）里的切口法线，以及"只翻 180°"之后它朝上多少——证明翻面不够 */
+      const v = variant();
+      let rawN = null;
+      for (let fi = 0; fi < v.f.length; fi++) {
+        if (v.form[fi] !== -2) continue;
+        const L = v.f[fi];
+        const at = (i) => [v.v[L[i] * 3], v.v[L[i] * 3 + 1], v.v[L[i] * 3 + 2]];
+        rawN = unit(cross(sub(at(1), at(0)), sub(at(2), at(0))));
+        break;
+      }
+      const flip180 = qToMat(qNorm(qAxis(1, 0, 0, Math.PI)));   // 绕水平轴翻 180°
+      return { rot: !!GEO.restRot, capFaces: caps.length, capNdotUp: capN ? +dot(capN, u).toFixed(6) : null,
+               low: low.length, lowOnCap: lowOnCap.length, z0: +z0.toFixed(4),
+               armA: +top[0][0].toFixed(4), armB: +top[1][0].toFixed(4), armSep: +sep.toFixed(4),
+               rawCapUp: rawN ? +dot(rawN, u).toFixed(4) : null,
+               flip180CapUp: rawN ? +dot(mv(flip180, rawN), u).toFixed(4) : null };
+    })()`);
+    check("造型台（无台悬浮）里日本律双晶也是平底朝下：切口面朝正下、全部最低点都在切口上、两臂朝上张开——模型本身被转正，不再是切口朝上的 Λ",
+      r.rot && r.capFaces > 0 && Math.abs(r.capNdotUp + 1) < 1e-6 && r.low >= 3 && r.lowOnCap === r.low
+      && r.armA - r.z0 > 0.5 && r.armB - r.z0 > 0.5 && r.armSep > 1.0
+      && Math.abs(r.rawCapUp - 0.74) < 1e-3 && Math.abs(r.flip180CapUp + 0.74) < 1e-3, JSON.stringify(r));
+  }
+
+  // ② 只看 A / 只看 B 与"两体同看"用同一个朝向（截断面在数据里挂在个体 A 名下，B 单独看时也必须同向）
+  {
+    const r = J(`(() => {
+      selectMineral("quartz"); state.habitId = "japan-twin"; state.mask = defMask(habit());
+      state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null;
+      state.bg = "void"; state.onTable = false; state.restPose = false; rebuildGeometry();
+      const both = JSON.stringify(GEO.restRot);
+      state.twinShow = "A"; rebuildGeometry();
+      const A = JSON.stringify(GEO.restRot), capA = GEO.faces.filter(f => f.form === -2).length;
+      state.twinShow = "B"; rebuildGeometry();
+      const B = JSON.stringify(GEO.restRot), capB = GEO.faces.filter(f => f.form === -2).length;
+      state.twinShow = "both"; rebuildGeometry();
+      return { both: !!both, sameA: A === both, sameB: B === both, capA, capB };
+    })()`);
+    check("只看 A / 只看 B 与两体同看用同一个朝向矩阵（截断面在数据里挂在个体 A 名下，B 单独看时也必须同向，不会点一下跳一下）",
+      r.both && r.sameA && r.sameB && r.capA > 0 && r.capB === 0, JSON.stringify(r));
+  }
+
+  // ③ 反证：没有截断平底的外形在无台场景一律不转——本轮改动只影响 cutBottom 切出来的外形
+  {
+    const r = J(`(() => {
+      const out = { rotated: [], plain: 0, cap: 0 };
+      for (const m of DATA.minerals) {
+        selectMineral(m.id);
+        for (const h of m.habits) {
+          state.habitId = h.id;
+          for (const k of Object.keys(h.variants)) {
+            const v = h.variants[k];
+            const hasCap = !!(v.form && v.form.some(x => x === -2));
+            state.mask = parseInt(k, 2);
+            state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null;
+            state.bg = "void"; state.onTable = false; state.restPose = false;
+            rebuildGeometry();
+            if (hasCap) { out.cap++; continue; }
+            if (GEO && GEO.restRot) out.rotated.push(m.id + "/" + h.id + "#" + k);
+            else out.plain++;
+          }
+        }
+      }
+      return out;
+    })()`);
+    check("反证：没有截断平底（form=-2）的外形在无台场景一律不转——本轮改动只影响 cutBottom 切出来的外形",
+      r.rotated.length === 0 && r.plain > 300 && r.cap > 0, JSON.stringify(r));
+  }
+
+  run(`location.hash = "#/studio"; applyRoute(); selectMineral("fluorite"); state.habitId = "cube"; state.mask = defMask(habit());
+       state.bg = "void"; state.onTable = false; state.restPose = true;
+       state.twinStep = null; state.twinShow = "both"; state.twinSplit = 0; state.twinTint = false; rebuildGeometry();`);
+}
+
 
 console.log(out.join("\n"));
 console.log("\n规模：矿物", run(`DATA.minerals.length`), "种；外形", report.length, "种；变体总数",

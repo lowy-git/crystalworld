@@ -550,6 +550,7 @@
           <label class="ck"><input type="checkbox" id="mrLamp0"> 主灯</label>
           <label class="ck"><input type="checkbox" id="mrLamp1"> 轮廓灯</label>
           <label class="ck"><input type="checkbox" id="mrLamp2"> 补灯</label>
+          <label class="ck"><input type="checkbox" id="mrLamp3"> 后侧灯</label>
         </div>
         <!-- 打灯：灯位滑杆读写的是**世界系**灯位（灯在展台周围的方位/高度），与相机在哪无关 -->
         <div id="msBox">
@@ -557,6 +558,7 @@
           <div class="srow"><span>方位角 <b id="msAzVal" class="val"></b></span><input type="range" id="msAz" min="-180" max="180" step="1"></div>
           <div class="srow"><span>高度角 <b id="msElVal" class="val"></b></span><input type="range" id="msEl" min="8" max="88" step="1"></div>
           <div class="srow"><span>灯距 <b id="msDistVal" class="val"></b></span><input type="range" id="msDist" min="30" max="150" step="5"></div>
+          <div class="srow"><span>环境亮度 <b id="msAmbVal" class="val"></b></span><input type="range" id="msAmb" min="30" max="300" step="5"></div>
           <div class="mrow">
             <label class="ck"><input type="checkbox" id="msShadow"> 投影 Shadow</label>
             <label class="ck"><input type="checkbox" id="msRefl"> 台面倒影 Reflection</label>
@@ -852,6 +854,11 @@ const KEY_EXPO = 0.55;
 /* 副光增益：归一化改成只看主光之后，副光是纯加法——不放大它们根本看不出来
    （用户原话"六盏灯和原来完全没区别"）。1.6 倍之后暗面从 0.06 补到 0.15 左右。 */
 const FILL_GAIN = 1.6;
+/* 环境亮度（state.envGain，默认 1）：全局曝光增益——场景通道与晶体通道的 uExpo、2D 兜底的 EXPO
+   都乘它。展馆渲染以前一个亮度参数都没有：台面材质（floor 0.05 / gain 1.6）写死在源码里，
+   "整体环境不亮"只能改源码。滑杆在标本页的展柜栏里，所以只在标本页生效（晶体台不受影响）。
+   默认值 1 时与 Python 复刻层的 EXPO 仍然逐位一致。 */
+const envK = () => (state.museum && state.envGain != null ? state.envGain : 1);
 
 /* 通透度：独立控制。金属光泽天然不透明（金属不透光），其余任意组合都合法：
    金刚 + 全透明 = 钻石；玻璃 + 全透明 = 石英；金刚 + 不透明 = 石榴石 */
@@ -887,8 +894,10 @@ function bodyColor() {
   const pick = cs.find(c => c.zh !== "无色") || cs[0];
   return pick ? hexToRgb(pick.hex) : [0.55, 0.68, 0.82];
 }
-/* 附加晶体的本体色：用自己矿物的颜色，不跟主晶体的单色设置 */
-function bodyColorOf(m) {
+/* 附加晶体的本体色：与它的晶面同色（sceneList 给的 uni = 该外形的典型颜色），
+   没有就退回自己矿物的颜色，不跟主晶体的单色设置 */
+function bodyColorOf(m, uni) {
+  if (uni) return hexToRgb(uni);
   if (!m) return bodyColor();
   const cs = m.colors || [];
   const pick = cs.find(c => c.zh !== "无色") || cs[0];
@@ -900,12 +909,16 @@ function bodyColorOf(m) {
    但固定 0.40 又把背景压掉一半，于是"透明了还是看不透"——两个毛病必须一起治：
      ① 这一层随通透度变薄（越透明越薄，但永不为零，所以颜色还在）；
      ② 中间薄、边缘厚（径向渐变）——真实玻璃也是中心薄（看得穿）、边缘厚（吃色深）。 */
-/* 晶体的屏幕轮廓路径（当前 twinShow / 拆解过滤后）。本体色层与有色透射层共用。 */
+/* 晶体的屏幕轮廓路径（当前 twinShow / 拆解过滤后）。本体色层与有色透射层共用。
+   geo/twinShow 必须真的用上传进来的：附加晶体的"有色透射 multiply"层若按主晶体的
+   GEO.faces 裁剪，就会把颜色刷到主晶体身上（附加晶体自己反而没有）。 */
 function crystalPath(g, project, geo, twinShow) {
   g.beginPath();
-  if (!GEO) return false;
-  for (const f of GEO.faces) {
-    if (state.twinShow !== "both" && f.indiv !== (state.twinShow === "A" ? 0 : 1)) continue;
+  const G = geo || GEO;
+  if (!G) return false;
+  const ts = twinShow || state.twinShow;
+  for (const f of G.faces) {
+    if (ts !== "both" && f.indiv !== (ts === "A" ? 0 : 1)) continue;
     const p0 = project(f.pts[0]);
     g.moveTo(p0[0], p0[1]);
     for (let i = 1; i < f.pts.length; i++) { const p = project(f.pts[i]); g.lineTo(p[0], p[1]); }
@@ -923,7 +936,7 @@ function paintTint(g, project, M, geo, twinShow, bcIn) {
   // 只有半透明时才需要它来撑住"颜色还在"。
   const k = 0.30 * (1 - Math.abs(2 * a - 1));
   if (k <= 0.02) return;
-  const box = projectedBox(project);
+  const box = projectedBox(project, G);   // 径向渐变的中心/半径要跟着**这颗**晶体走，不能用主晶体的外框
   const cx = (box.xmin + box.xmax) / 2, cy = (box.ymin + box.ymax) / 2;
   g.save();
   if (!crystalPath(g, project, G, twinShow)) { g.restore(); return; }
@@ -1251,7 +1264,7 @@ function applySceneLights(id) {
    世界系 = 进页那一刻的展台系。两套语义并存，接口只有一个：
    **LIGHTS[i].dir 永远是视空间方向**（晶体着色器、2D 打光、灯模都只读它）；
    矿物页每帧开头 museLightsView() 把世界系灯位 MW.dirs 旋转进视空间写回 LIGHTS。 */
-let MW = null;   // { r0: 进页视角（模型→视）, dirs: [6] 世界系灯向, user: [3] 滑杆调过的灯 }
+let MW = null;   // { r0: 进页视角（模型→视）, dirs: [6] 世界系灯向, user: [6] 滑杆调过的灯（按 LIGHTS 下标） }
 const mT = (M) => [[M[0][0], M[1][0], M[2][0]], [M[0][1], M[1][1], M[2][1]], [M[0][2], M[1][2], M[2][2]]];   // 旋转阵的逆 = 转置
 /* 灯位球坐标（台面系）：az=0° 在正前方（进页时相机那一侧）、+90° 在右；el = 离台面的高度角 */
 function museWorldDir(azDeg, elDeg) {
@@ -1270,12 +1283,18 @@ function museDirAngles(d) {
    投影开着也看不见；轮廓灯从右后勾边（145°：再偏侧就落到画面右缘之外，用户永远看不到灯模），
    补光在相机轴附近低位补前脸。灯组（标准/展示灯）只管色温与配比。 */
 const MUSE_VIEW_LAMPS = [[-48, 40], [145, 26], [10, -4]];
+/* 展馆射灯取哪几盏方向光（按 LIGHTS 下标）：主灯 / 轮廓灯 / 补灯 / 后侧灯。
+   相机贴在标本上、灯挂在 70cm 外：前半球的灯模全在画面外（主灯在相机背后、补灯更远），
+   用户只看得见右后方那一盏轮廓灯——"单光源"。后侧灯是灯组里的第六盏（各灯组都是左后低位），
+   以前只照晶体不照展台；把它也升格成射灯，灯模 + 光池 + 晶体受光方向是同一盏灯，不是装饰件。 */
+const MUSE_LAMPS = [0, 1, 2, 5];
+const MUSE_LAMP_NAMES = ["主灯", "轮廓灯", "补灯", "后侧灯"];
 function museRigReset() {
   if (!MW) return;
   const r0T = mT(MW.r0);
   for (let i = 0; i < LIGHTS.length; i++) {
+    if (MW.user[i]) continue;                       // 手调过的灯：换灯组不动它
     if (i < 3) {
-      if (MW.user[i]) continue;
       const a = MUSE_VIEW_LAMPS[i][0] * Math.PI / 180, e = MUSE_VIEW_LAMPS[i][1] * Math.PI / 180;
       MW.dirs[i] = mv(r0T, [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]);
       continue;
@@ -1290,9 +1309,11 @@ function museLightsView() {
   ENV_LIGHTS[0].dir = LIGHTS[0].dir.slice();
   LIGHT_V = LIGHTS[0].dir.slice();
 }
-/* 矿物页灯位滑杆：直接写世界系（滑杆读数 = 灯在展台周围的方位/高度，与相机在哪无关） */
-function museSetLamp(i, az, el) {
+/* 矿物页灯位滑杆：直接写世界系（滑杆读数 = 灯在展台周围的方位/高度，与相机在哪无关）。
+   sel 是射灯序号（0–3），不是 LIGHTS 下标——后侧灯用的是第六盏。 */
+function museSetLamp(sel, az, el) {
   if (!MW) return;
+  const i = MUSE_LAMPS[sel];
   MW.dirs[i] = museWorldDir(az, el);
   MW.user[i] = true;
   draw();
@@ -1325,11 +1346,12 @@ const state = {
   lightVis: true,      // 灯具可见：3D 射灯模型画在光位（用户要求；太阳符号退役）
   lightSel: 0,         // 光照滑杆当前调哪盏灯：0 主光 / 1 轮廓光 / 2 补光
   lampAzEl: [null, null, null],   // 副灯方位/高度存档 {az,el}：null=从未调整，随灯组默认（换场景重放）
-  lampOn: [true, true, true],   // 三盏可控灯：主光/轮廓光/补光（关=置零强度+不画模型）
-  lampKeep: [0, 0, 0],          // 关灯前的强度存档
+  lampOn: [true, true, true, true],   // 四盏可控射灯：主灯/轮廓灯/补灯/后侧灯（关=置零强度+不画模型）
+  lampKeep: [0, 0, 0, 0],          // 关灯前的强度存档
   pedScale: 1,
   lampDistCM: 70,      // 矿物页：射灯到标本的直线距离（cm）——越近光池越小、影子越硬
-  museLampSel: 0,      // 矿物页「灯位」滑杆当前调哪盏灯：0 主灯 / 1 轮廓灯 / 2 补灯
+  envGain: 1,          // 矿物页：环境亮度（全局曝光增益，0.3–3.0；1 = 源码里的 EXPO）
+  museLampSel: 0,      // 矿物页「灯位」滑杆当前调哪盏灯：0 主灯 / 1 轮廓灯 / 2 补灯 / 3 后侧灯
   museShadow: true,    // 矿物页：主灯把标本的影子投在台面 / 背板 / 基岩上
   museRefl: true,      // 矿物页：台面顶映出标本的倒影（玻璃最强、木台缎面、白台若有若无）
   twinStep: null,      // 双晶演示步骤（null=关闭，0-3=四步）         // 台面尺寸倍率（0.5–2；0.5m×1m 基准）
@@ -1344,7 +1366,7 @@ const state = {
   extraSel: -1,        // 当前选中的附加晶体下标
   moveMode: false,     // 「拖动位置」：左键拖着选中的晶体在桌面上走
   groupLock: false,    // 锁定整组：锁上后左键转的是整组（刚体），拆开时才能逐颗摆位置
-  groupYaw: 0,         // 整组绕 y 的转角：所有晶体（含主晶体）作为刚体一起转
+  groupYaw: 0,         // 整组绕 y 的转角：附加晶体绕主晶体**公转**（主晶体是轴心，自己不跟着转）
   uniform: null,       // {hex}
   exp: { w: 1400, bg: "void", scale: 1, fields: {}, aspect: "4:3" },
   striations: true,
@@ -1352,6 +1374,15 @@ const state = {
 
 const mineral = () => DATA.minerals.find(m => m.id === state.mineralId);
 const habit = () => { const m = mineral(); return m.habits.find(h => h.id === state.habitId) || m.habits[0]; };
+/* 变种习性的典型颜色：祖母绿型=祖母绿绿、摩根石型=粉、锰铝榴石型=橙黄……
+   外形差别不大、颜色差别很大的变种，默认染色必须跟着外形走（用户反馈）。
+   习性没写 color 就退回矿物代表色 defColor，再退回第一个颜色。 */
+const habitColor = (h, m) => (h && h.color) || (m && m.defColor) || (m && m.colors && m.colors.length ? m.colors[0].hex : null);
+/* 把当前外形对应的默认染色写进 state（换外形/换矿物/缩略图/展台习性选择都走这一条） */
+function applyHabitColor(h, m) {
+  state.colorMode = "mineral";
+  state.uniform = habitColor(h, m);
+}
 // 掩码字符串必须与 make-app.mjs:285 的键完全一致：mask.toString(2).padStart(n,"0")（高位在前）。
 // 早先按"第 i 位对应第 i 个单形"拼字符串，3 个以上单形时会与二进制键错位（mask=3 → "110" 其实是 mask 6 的形状）。
 const maskKey = () => state.mask.toString(2).padStart(habit().forms.length, "0");
@@ -1376,9 +1407,14 @@ const systemName = (id) => {
 
 /* ============ 几何装配 ============ */
 let GEO = null;
+/* 整组摆放（晶簇刚体）的两个模块级量：
+   NO_REST —— geoForExtra 借主流程重建附加晶体几何时置位：附加晶体不单独解摆放；
+   GROUP_KEY —— 当前几何是按哪一组附加晶体参数解出来的，draw() 靠它判断要不要重解。 */
+let NO_REST = false;
+let GROUP_KEY = "";
 function rebuildGeometry() {
   const v = variant();
-  if (!v) { GEO = null; return; }
+  if (!v) { GEO = null; if (!NO_REST) GROUP_KEY = groupKey(); return; }
   const P = [];
   for (let i = 0; i < v.v.length; i += 3) P.push([v.v[i], v.v[i + 1], v.v[i + 2]]);
   // ── 双晶拆解：个体 B 沿拆解方向平移，两个体各自仍是完整闭合体 ──
@@ -1434,22 +1470,62 @@ function rebuildGeometry() {
     }
   });
   const closedManifold = faces.length > 3 && [...edgeMap.values()].every(l => l.length === 2);
-  // ── 自然摆放：3D 桌面上把"稳定支撑面"转到朝下（静态求解，判据见 restRotationOf）──
-  //    开关/场景变化都会走到 rebuildGeometry，所以烤进顶点后所有下游（棱线/晶纹/内含物/
-  //    包体位置/坐标轴）自动一致，不需要各自补转。
-  let restRot = null;
-  if (restActive() && closedManifold) {
-    restRot = restRotationOf(faces);
-    if (restRot) {
-      const done = new Set();   // 面片顶点与 P 共享引用（双晶 B 体的偏移点除外）：去重，只转一次
-      for (const f of faces) for (const p of f.pts) {
-        if (done.has(p)) continue;
-        done.add(p);
-        const q = mv(restRot, p); p[0] = q[0]; p[1] = q[1]; p[2] = q[2];
+  // ── 朝向：① 作者切出来的平底（cutBottom 的截断面）是模型本身的标准朝向 → 永远平底朝下
+  //          ② 有台面时再叠加"自然摆放"（静态求解，判据见 restRotationOf）
+  //    两步都烤进顶点，所以下游（棱线/晶纹/内含物/包体位置/坐标轴）自动一致，不需要各自补转；
+  //    GEO.restRot 存两步的合成（下游都按"模型系 → 显示系"用这一个矩阵）。
+  //    旧版要求 closedManifold（按顶点下标配对），但并集双晶的接缝是 T 形接点
+  //    （一条长棱对两条短棱），下标配不上就被判成开壳、整个双晶拿不到姿态——其实
+  //    几何上是水密的（面积法向和 ≈ 0，体积不随原点平移变），散度重心照常可用。
+  const bakeRot = (M) => {
+    const done = new Set();   // 面片顶点与 P 共享引用（双晶 B 体的偏移点除外）：去重，只转一次
+    for (const f of faces) for (const p of f.pts) {
+      if (done.has(p)) continue;
+      done.add(p);
+      const q = mv(M, p); p[0] = q[0]; p[1] = q[1]; p[2] = q[2];
+    }
+    /* 只属于"没进 faces 的面"的顶点（只看 A/B 时被滤掉的另一个体、并集删掉的 hid 面、
+       拆解后 B 体带偏移的新点）不在任何 f.pts 里，上面那圈转不到 → GEO.P 里留着未旋转的旧坐标。
+       P 被落桌高度 hRef、深度范围、投影包围盒、展台定标一起用着，混进未旋转的点会让整组悬空或被裁。 */
+    for (const p of P) {
+      if (done.has(p)) continue;
+      const q = mv(M, p); p[0] = q[0]; p[1] = q[1]; p[2] = q[2];
+    }
+    for (const f of faces) { f.n = unit(mv(M, f.n)); f.c = mv(M, f.c); }
+  };
+  const baseRot = baseRotationOf(v);
+  if (baseRot) bakeRot(baseRot);
+  /* 实际画出来的点（faces 的顶点去重）与帧包围点（再并上 P）。
+     落桌高度/接触阴影/接触暗化必须按 drawPts 算：GEO.P 是变体的**全部**顶点，
+     只看 A/B 时另一个体的顶点还在里面（石英日本律只看 B 时 P 的最低点比画出来的
+     几何低 1.29 个单位——台面被压到看不见的地方，晶体整块悬空）；拆解时 B 体的
+     偏移点又不在 P 里。帧包围（深度范围/光框/瞄准点）用 framePts，取两者并集，
+     只会变宽、不会漏。 */
+  const drawPts = [];
+  const seenDraw = new Set();
+  for (const f of faces) for (const p of f.pts) if (!seenDraw.has(p)) { seenDraw.add(p); drawPts.push(p); }
+  const framePts = drawPts.slice();
+  const seenFrame = new Set(drawPts);
+  for (const p of P) if (!seenFrame.has(p)) { seenFrame.add(p); framePts.push(p); }
+  /* 摆放之前的绘制点（拷一份坐标）：晶簇的落桌补偿要在"整组摆放之前"的模型系里量高度 */
+  const authoredPts = drawPts.map(p => p.slice());
+  let restRot = null, groupRot = null;
+  if (restActive() && !NO_REST) {
+    if (state.extras.length) {
+      /* 晶簇 = 一块刚体：主晶体 + 全部附加晶体一起解摆放，彼此的相对位置不许变
+         （旧版每颗各自躺倒，摆在桌上就"躺平分开了"）。
+         groupYaw≠0 时附加晶体绕主晶体公转、整组不是刚体；带基质圆丘时标本本来就坐在基质上。 */
+      if (!state.groupYaw && !moundScene()) {
+        groupRot = groupRestRotation(faces, authoredPts);
+        if (groupRot) bakeRot(groupRot);
       }
-      for (const f of faces) { f.n = unit(mv(restRot, f.n)); f.c = mv(restRot, f.c); }
+      restRot = groupRot;
+    } else {
+      restRot = restRotationOf(faces);
+      if (restRot) bakeRot(restRot);
     }
   }
+  const rot = baseRot && restRot ? mm3(restRot, baseRot) : (restRot || baseRot);
   // 每个个体的平面（用于轴向遮挡判断）
   const planesByIndiv = {};
   for (const f of faces) {
@@ -1461,8 +1537,11 @@ function rebuildGeometry() {
     if (list.length === 2 && dot(faces[list[0]].n, faces[list[1]].n) < 0.9962) realEdges.add(k);
   }
   GEO = { P, faces, planes, realEdges, extent: Math.max(...P.map(p => Math.hypot(p[0], p[1], p[2]))),
-          restRot,                        // 自然摆放的模型旋转（坐标轴/晶纹要跟着转）
+          drawPts, framePts, authoredPts,
+          restRot: rot,                   // 模型系 → 显示系的合成旋转（坐标轴/晶纹要跟着转）
+          groupRot,                       // 整组摆放旋转（附加晶体在实例变换里补这一转，主晶体已烤进顶点）
           stamp: (GEO ? GEO.stamp + 1 : 1) };   // WebGL 层靠这个戳判断要不要重传顶点缓冲
+  if (!NO_REST) GROUP_KEY = groupKey();
   buildInclusions();
 }
 
@@ -1482,26 +1561,36 @@ function mkExtra(mineralId) {
 }
 function extraMineral(e) { return DATA.minerals.find(x => x.id === e.mineralId) || DATA.minerals[0]; }
 function extraHabit(e) { const m = extraMineral(e); return m.habits.find(h => h.id === e.habitId) || m.habits[0]; }
+/* 附加晶体的颜色：变种外形带自己的典型色，否则用矿物代表色 */
+function extraColor(e) { return habitColor(extraHabit(e), extraMineral(e)); }
 /* 取某个附加晶体的几何：临时把 state 切过去跑一遍 rebuildGeometry()，
    拿到 GEO 再切回来。副作用是 buildInclusions() 也会被跑一次，所以最后要
    给主晶体重建一遍内含物，否则主晶体上会挂着附加晶体的包体。 */
 function geoForExtra(e) {
-  // 缓存键带"自然摆放"开关状态：躺倒姿态烤在顶点里，开关一变几何就不同
-  const key = e.mineralId + "|" + e.habitId + "|" + e.mask + "|r" + (restActive() ? 1 : 0);
+  // 附加晶体一律不单独解"自然摆放"（晶簇整组一起解，见 rebuildGeometry），所以缓存键与摆放开关无关
+  const key = e.mineralId + "|" + e.habitId + "|" + e.mask;
   const hit = GEO_CACHE.get(key);
   if (hit) return hit;
   const sv = { mi: state.mineralId, hi: state.habitId, mk: state.mask, ts: state.twinShow, tp: state.twinSplit };
-  state.mineralId = e.mineralId; state.habitId = e.habitId; state.mask = e.mask;
-  state.twinShow = "both"; state.twinSplit = 0;
   const keep = GEO;
   const mainStamp = keep ? keep.stamp : 0;   // 别让附加几何的重建把主晶体也变成"要重传"
-  rebuildGeometry();
-  const g = GEO;
-  GEO = keep;
-  state.mineralId = sv.mi; state.habitId = sv.hi; state.mask = sv.mk;
-  state.twinShow = sv.ts; state.twinSplit = sv.tp;
-  buildInclusions();                       // 主晶体的内含物要按主晶体重算
-  if (keep) keep.stamp = mainStamp;         // 主晶体的几何一个字节都没动
+  let g = null;
+  /* 借全局 state 跑一遍主晶体的重建流程：任何一步抛异常都必须把 state/GEO 还原，
+     否则主晶体从此带着附加晶体的矿物/外形/内含物（"切回主晶体后画面变了个矿物"）。 */
+  try {
+    state.mineralId = e.mineralId; state.habitId = e.habitId; state.mask = e.mask;
+    state.twinShow = "both"; state.twinSplit = 0;
+    NO_REST = true;
+    rebuildGeometry();
+    g = GEO;
+  } finally {
+    NO_REST = false;
+    GEO = keep;
+    state.mineralId = sv.mi; state.habitId = sv.hi; state.mask = sv.mk;
+    state.twinShow = sv.ts; state.twinSplit = sv.tp;
+    buildInclusions();                       // 主晶体的内含物要按主晶体重算
+    if (keep) keep.stamp = mainStamp;         // 主晶体的几何一个字节都没动
+  }
   if (g) { g.stamp = ++GEO_STAMP; GEO_CACHE.set(key, g); }
   return g;
 }
@@ -1524,12 +1613,14 @@ function rotYv(p, a) {
 }
 /* 实例变换：先绕 y 轴自转，再缩放，再平移到世界坐标。
    摆放位置先过"整组旋转" groupYaw——锁定后整组作为刚体一起转。
-   dropOff：产地组合实例的"落桌"补偿（每帧由 sceneList 算好），沿模型竖直方向平移。 */
+   dropOff：产地组合实例的"落桌"补偿（每帧由 sceneList 算好），沿模型竖直方向平移。
+   groupRot：晶簇整组摆放的旋转（主晶体已烤进顶点，附加晶体在这里补这一转）。 */
 function instXform(inst, p) {
   const q = rotYv(p, inst.yaw);
   const k = inst.scale == null ? 1 : inst.scale;
   let w = [q[0] * k + inst.pos[0], q[1] * k + inst.pos[1], q[2] * k + inst.pos[2]];
   if (inst.dropOff) w = [w[0] + inst.dropOff[0], w[1] + inst.dropOff[1], w[2] + inst.dropOff[2]];
+  if (inst.groupRot) w = mv(inst.groupRot, w);
   return rotYv(w, state.groupYaw);
 }
 /* 基质圆丘（scMatrixMesh 与 settle 共用的形状参数）：半径 R、中心高 H、衰减幂 K；
@@ -1540,55 +1631,73 @@ function scMoundLow(r) {
   const t = Math.max(0, 1 - r / SC_MOUND.R);
   return Math.max(SC_MOUND.SINK * SC_MOUND.H * Math.pow(t, SC_MOUND.K) + SC_MOUND.BASE, SC_MOUND.BASE);
 }
+/* 基质圆丘在 3D 场景里才画（落桌补偿跟着丘面走；纸面场景没有丘）。 */
+function moundScene() {
+  return state.base === "matrix" && (state.bg === "black" || state.bg === "void" || state.bg === "wood" || state.bg === "white" || state.bg === "glass");
+}
+/* 落桌补偿：把这颗附加晶体的最低点放到它该坐的支撑面上——普通台面对齐主晶体最低点；
+   基质圆丘则跟随自己足印处的丘面高度（丘面噪声取下限：宁可陷进基质半截，也不能悬空）。
+   在"整组摆放之前"的模型系里量高度（u = 该系里的竖直方向），返回沿 u 的平移量。
+   sceneList 每帧给渲染用，groupRestRotation 解整组摆放时用同一套算式，两边必须逐项一致。 */
+function settleDropOf(geo, e, u, hRef, onMound) {
+  const k0 = e.scale == null ? 1 : e.scale;
+  let h = 1e9, pb = null;
+  for (const v of geo.drawPts) {
+    const q = rotYv(v, e.yaw || 0);
+    const w = [q[0] * k0 + e.pos[0], q[1] * k0 + e.pos[1], q[2] * k0 + e.pos[2]];
+    const d = dot(w, u);
+    if (d < h) { h = d; pb = w; }     // 最低点连同位置一起留：足印要从它量起
+  }
+  let target = hRef;
+  if (onMound && pb) {
+    const m = mv(SC_PRE_INV, pb);     // 最低点换回台面系，量足印半径
+    target = hRef + scMoundLow(Math.hypot(m[0], m[1]));   // 丘面高度是相对量：
+    // 台面/基质整体被接触求解平移到主晶体最低点（hRef），晶体几何又以原点为中心，
+    // 所以附加晶体的落点 = 主晶体最低点 + 足印处丘面高度。用绝对高度会整体悬空。
+  }
+  return Number.isFinite(h) && Number.isFinite(target)
+    ? [u[0] * (target - h), u[1] * (target - h), u[2] * (target - h)] : null;
+}
 /* 场景列表：主晶体在 index 0。按"离相机由远到近"排序——半透明实例必须从远往近画，
    否则前面画过的东西会被后面的 alpha 混合覆盖（GL 的 blend 不支持乱序）。 */
 function sceneList(bgId) {
   const R = qToMat(state.quat);
   const out = [{ geo: GEO, pos: [0, 0, 0], scale: 1, yaw: 0, M: mat(bgId || state.bg), main: true }];
+  const gRot = GEO ? GEO.groupRot : null;      // 整组摆放旋转：主晶体已烤进顶点，附加晶体在实例变换里补
   for (const e of state.extras) {
     const g = geoForExtra(e);
     if (!g) continue;
-    // 附加晶体固定染矿物代表色（defColor）：产地组合里蓝灰的"单形配色"没有意义
+    // 附加晶体固定染该外形的典型颜色（变种色优先，否则矿物代表色 defColor）：
+    // 产地组合里蓝灰的"单形配色"没有意义
     out.push({ geo: g, pos: e.pos, scale: e.scale, yaw: e.yaw, M: extraMat(e, bgId), main: false, e,
-               cm: "mineral", uni: extraMineral(e).defColor || null });
+               groupRot: gRot, cm: "mineral", uni: extraColor(e) });
   }
-  // 落桌补偿（产地组合的 settle 实例）：把每颗的最低点放到该坐的支撑面上——
-  // 普通台面对齐主晶体最低点；基质圆丘则跟随自己足印处的丘面高度
-  // （丘面噪声取下限：宁可陷进基质半截，也不能悬空——"从基质里长出来"）。
-  // 所有贴台场景生效（纸面 3D / 黑底标本照 / 木质桌面等工作台照片场景——后者无丘，
-  // 对齐主晶体最低点即可）；拖动照常（实例贴着支撑面滑，抬不起来）。
+  // 落桌补偿（产地组合的 settle 实例）：所有贴台场景生效（纸面 3D / 黑底标本照 /
+  // 木质桌面等工作台照片场景——后者无丘，对齐主晶体最低点即可）；拖动照常（实例贴着支撑面滑，抬不起来）。
   const s3 = state.onTable;
   if (s3 && GEO) {
-    // pos/顶点都在 groupYaw 之前的模型系里，竖直方向用 u = rotYv(up, −gy) 表达，
+    // pos/顶点都在 groupYaw 之前、整组摆放之后的模型系里，竖直方向用 u = rotYv(up, −gy) 表达，
     // 主晶体与附加晶体在同一套基下量高度（rotYv 保点积：dot(rotYv(v,gy), up) = dot(v, u)）
     const gy = state.groupYaw || 0, u = rotYv(SC_PRE_N, -gy);
     let hRef = 1e9;
-    for (const v of GEO.P) hRef = Math.min(hRef, dot(v, u));   // 主晶体已含自然摆放旋转
-    const onMound = state.base === "matrix" && (state.bg === "black" || state.bg === "void" || state.bg === "wood" || state.bg === "white" || state.bg === "glass");   // 丘面跟随：丘在 3D 场景画
+    for (const v of (GEO.authoredPts || GEO.drawPts)) hRef = Math.min(hRef, dot(v, u));   // 主晶体"摆放之前"的最低点（见 rebuildGeometry）
+    const onMound = moundScene();
     for (const it of out) {
       if (it.main || !(it.e && it.e.settle) || !it.geo) { it.dropOff = null; continue; }
-      const k0 = it.scale == null ? 1 : it.scale;
-      let h = 1e9, pb = null;
-      for (const v of it.geo.P) {
-        const q = rotYv(v, it.yaw || 0);
-        const w = [q[0] * k0 + it.pos[0], q[1] * k0 + it.pos[1], q[2] * k0 + it.pos[2]];
-        const d = dot(w, u);
-        if (d < h) { h = d; pb = w; }     // 最低点连同位置一起留：足印要从它量起
-      }
-      let target = hRef;
-      if (onMound && pb) {
-        const m = mv(SC_PRE_INV, pb);     // 最低点换回台面系，量足印半径
-        target = hRef + scMoundLow(Math.hypot(m[0], m[1]));   // 丘面高度是相对量：
-        // 台面/基质整体被接触求解平移到主晶体最低点（hRef），晶体几何又以原点为中心，
-        // 所以附加晶体的落点 = 主晶体最低点 + 足印处丘面高度。用绝对高度会整体悬空。
-      }
-      it.dropOff = Number.isFinite(h) && Number.isFinite(target)
-        ? [u[0] * (target - h), u[1] * (target - h), u[2] * (target - h)] : null;
+      it.dropOff = settleDropOf(it.geo, it.e, u, hRef, onMound);
     }
   } else {
     for (const it of out) it.dropOff = null;
   }
-  const depthOf = (it) => (R[0][2] * it.pos[0] + R[1][2] * it.pos[1] + R[2][2] * it.pos[2]);
+  /* 排序键必须是**相机系**里的实例中心：pos 是"整组旋转之前"的模型系坐标，
+     锁定整组（groupYaw ≠ 0）或产地组合带落桌补偿时，直接拿 pos 算会把远近排反，
+     半透明实例互相盖错。附加晶体过整组摆放 + 公转（rotYv(groupYaw)）+ 落桌补偿，主晶体只有 pos=[0,0,0]。 */
+  const depthOf = (it) => {
+    let p = it.dropOff ? [it.pos[0] + it.dropOff[0], it.pos[1] + it.dropOff[1], it.pos[2] + it.dropOff[2]] : it.pos;
+    if (!it.main && it.groupRot) p = mv(it.groupRot, p);
+    const w = it.main ? p : rotYv(p, state.groupYaw || 0);
+    return R[0][2] * w[0] + R[1][2] * w[1] + R[2][2] * w[2];
+  };
   out.sort((a, b) => depthOf(a) - depthOf(b));    // 先画远的（更小的 z）
   return out;
 }
@@ -1783,7 +1892,9 @@ function buildInclusions() {
   const dens = state.incDensity == null ? 0.6 : state.incDensity;
   const scl = state.incSize == null ? 1 : state.incSize;
   const cAx = axesVectors().find(a => a.label === "c");
-  const cAxis = cAx ? unit(cAx.v) : [0, 0, 1];
+  // 自然摆放时几何整体躺倒了，包体取向要跟着转（与 drawAxes / 晶纹同理），
+  // 否则"沿 c 轴的针状包体"在躺倒的晶体里会斜着插
+  const cAxis = cAx ? unit(GEO.restRot ? mv(GEO.restRot, cAx.v) : cAx.v) : [0, 0, 1];
   for (const part of spec.parts) {
     // 数量只由"数量"滑杆决定，大小只由"大小"滑杆决定，互不影响
     const n = dens <= 0 ? 0 : Math.max(1, Math.round(part.n * dens));
@@ -1900,17 +2011,20 @@ function envSample(r) {
 
 function shadeFace(base, n, cw, eye, M) {
   const v = unit(sub(eye, cw));
-  let lam = 0, sp = 0;
+  let lam = 0, sp = 0, lamSum = 0, spSum = 0;
   for (let i = 0; i < LIGHTS.length; i++) {
     const L = LIGHTS[i], l = L.dir;
     const g = i === 0 ? 1 : FILL_GAIN;      // 副光加成放大，否则"六盏灯"看不出多
     lam += g * L.inten * Math.max(0, dot(n, l));
     const hv = unit([l[0] + v[0], l[1] + v[1], l[2] + v[2]]);
     sp += g * L.inten * L.spec * Math.pow(Math.max(0, dot(n, hv)), M.shin);
+    if (i > 0) { lamSum += L.inten; spSum += L.inten * L.spec; }   // 只累副光（与 GL_FS 同式）
   }
-  // 归一化只看主光（与 GL_FS 同式）：副光是加法，不再靠加大分母把画面压平
-  const keyI = Math.max(LIGHTS[0].inten, 0.05);
-  const keyS = Math.max(LIGHTS[0].inten * LIGHTS[0].spec, 0.02);
+  // 归一化只看主光（与 GL_FS 同式）：副光是加法，不再靠加大分母把画面压平。
+  // 分母另加"副光总和的 45%"下限：主光被关掉时 lam 除以 0.05 会过曝成白色；
+  // 全开时 0.45×Σ副光 < 主光强度，逐位不影响现有观感。
+  const keyI = Math.max(LIGHTS[0].inten, 0.45 * lamSum, 0.05);
+  const keyS = Math.max(LIGHTS[0].inten * LIGHTS[0].spec, 0.45 * spSum, 0.02);
   lam = Math.pow(lam / keyI, 1.12) * KEY_EXPO; sp = sp / keyS * M.spec * 0.80;
   const tint = M.tintSpec ? [0.35 + 0.65 * base[0], 0.35 + 0.65 * base[1], 0.35 + 0.65 * base[2]] : null;
   // 反射向量：视线被这个面弹向哪里，就取环境那个方向的颜色
@@ -1942,7 +2056,7 @@ function shadeFace(base, n, cw, eye, M) {
   return [0, 1, 2].map(i => clamp((base[i] * (M.amb * ambK * ambT[i] + M.diff * lam)  // 漫反射 + 环境光
       + (tint ? tint[i] : 1) * sp * specCol[i]                                   // 锐利高光（带色散）
       + (M.metal ? base[i] * 0.6 + 0.4 : 1) * refl * env[i] * specCol[i]         // 环境反射（金属带半去饱和本体色）
-      + fres * (0.55 + 0.45 * base[i])) * EXPO, 0, 1));                          // 统一曝光补偿
+      + fres * (0.55 + 0.45 * base[i])) * EXPO * envK(), 0, 1));                    // 统一曝光补偿 × 环境亮度
 }
 const rgbStr = (c, a = 1) => `rgba(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)},${a})`;
 const hexToRgb = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
@@ -1998,7 +2112,7 @@ const STRIATION = {
   fluorite: { form: 0, axis: "diag", step: 5.0, light: 0.12, dark: 0.09 },
   pyrite:   { form: 0, axis: "edge", step: 3.2, light: 0.16, dark: 0.14 },
 };
-/* 「edge」＝把一条世界坐标轴投到面内，取第一条不塌陷的（x→y→z）。
+/* 「edge」＝把一条模型系坐标轴投到面内，取第一条不塌陷的（x→y→z）。
    黄铁矿的条纹沿立方体某组棱方向走；直接用 c 轴的话，正面（法线就是 c）
    会算出零向量、整面没有条纹，所以必须投影。 */
 function inPlaneDir(n) {
@@ -2010,21 +2124,28 @@ function inPlaneDir(n) {
   }
   return null;
 }
-function drawStriations(g, it, pts, R, project) {
-  const spec = STRIATION[mineral().id];
+function drawStriations(g, it, pts, R, project, inst) {
+  // 晶纹属于**这一颗**晶体：矿物（石英/萤石/黄铁矿）与自然摆放姿态都取它自己的
+  const m = (inst && !inst.main) ? extraMineral(inst.e) : mineral();
+  const spec = STRIATION[m.id];
   if (!spec || it.f.form !== spec.form) return;
-  const rest = GEO ? GEO.restRot : null;
+  const G = (inst && inst.geo) || GEO;
+  const rest = G ? G.restRot : null;
   const inModel = (v) => (rest ? mv(rest, v) : v);   // 晶纹方向定义在模型空间，随躺倒旋转
-  const ax = spec.axis === "c" ? mv(R, inModel([0, 0, 1]))
-    : (spec.axis === "edge" ? inPlaneDir(it.wn) : mv(R, inModel([1, 1, 1])));
+  /* 方向必须在**模型系**里算：面心 c 与 pts 都是模型系坐标，project 自己会转相机。
+     旧版把轴先转进视空间（mv(R, …) / 直接用视空间法线 wn），再加到模型系的面心上，
+     等于多转了一次相机旋转——默认视角下条纹方向偏 120° 以上（实测）。 */
+  const ax = spec.axis === "c" ? inModel([0, 0, 1])
+    : (spec.axis === "edge" ? inPlaneDir(it.f.n) : inModel([1, 1, 1]));
   if (!ax) return;
-  const d = cross(ax, it.wn);
+  const d = cross(ax, it.f.n);
   const dl = Math.hypot(d[0], d[1], d[2]);
   if (dl < 1e-6) return;
   const dir = [d[0] / dl, d[1] / dl, d[2] / dl];
   const c = it.f.c;
-  const p0 = project(c);
-  const p1 = project([c[0] + dir[0] * 0.35, c[1] + dir[1] * 0.35, c[2] + dir[2] * 0.35]);
+  const P = (inst && !inst.main) ? (p) => project(instXform(inst, p)) : project;
+  const p0 = P(c);
+  const p1 = P([c[0] + dir[0] * 0.35, c[1] + dir[1] * 0.35, c[2] + dir[2] * 0.35]);
   let dx = p1[0] - p0[0], dy = p1[1] - p0[1];
   const len = Math.hypot(dx, dy) || 1;
   dx /= len; dy /= len;
@@ -2072,6 +2193,7 @@ let glN = 0;                                     // 上次上传的顶点数
 let glLastOpts = null;                           // 最近一次 glRender 的视口参数（测试比对用）
 let glStamp = -1, glColStamp = -1, glSize = "";  // 缓存失效戳
 const GL_BUF_CACHE = new Map();                   // 多晶体：每个实例的顶点缓冲
+let GL_USED = new Set();                          // 本帧用到的缓冲键（淘汰上一帧没用到的）
 let GL_UP_KEY = "";                               // 上一次真正上传的内容键
 const GL_STRIDE = 12;                            // pos3 + nrm3 + col3 + cen3
 const GL_DIST = 7.0;                             // 与 makeProject 的 DIST 一致
@@ -2108,7 +2230,9 @@ void main() {
   // 而 GL 是逐像素着色：掠射处菲涅耳变化极快，描边颜色和旁边填充对不上，
   // 于是「关掉棱线也看得见一圈醒目的轮廓」。现在改成在顶点着色器里把每个面的
   // 多边形沿"面心 → 顶点"方向外扩约 1 px，让相邻面互相压住，从源头消掉裂缝。
-  vec2 sc = screen(uRot * aCen);
+  /* 防裂缝外扩必须用**同一个实例变换**后的面心：旧版只乘了 uRot，漏了 uScale/uShift，
+     附加晶体（缩放 ≠ 1 或带位移）的面心落错位置，外扩方向跟着歪，裂缝又回来了。 */
+  vec2 sc = screen(uRot * (aCen * uScale) + uShift);
   vec2 d = sp - sc;
   float dl = length(d);
   vec2 ex = vec2(0.0);
@@ -2178,17 +2302,21 @@ void main() {
     float inten = uLigInt[i].x, spec = uLigInt[i].y;
     float gain = (i == 0) ? 1.0 : uFillGain;   // 副光加成放大：不然六盏灯看不出多
     lam += gain * inten * max(0.0, dot(n, l));
-    lamSum += inten;
+    if (i > 0) lamSum += inten;              // 只累副光：主光开着时这个下限不该把分母顶大
     vec3 hv = normalize(l + v);
     float lobe = pow(max(0.0, dot(n, hv)), uShin);
     sp += gain * inten * spec * lobe;
-    spSum += inten * spec;
+    if (i > 0) spSum += inten * spec;
   }
   /* 归一化只看主光（i=0），不按总和 ——
      否则"多一盏灯"只是把分母加大，画面反而更平（用户反馈"六盏灯看不出区别"就是这个原因）。
-     副光在这里是加法：暗面被补亮一点，明暗关系还在。 */
-  float keyI = max(uLigInt[0].x, 0.05);
-  float keyS = max(uLigInt[0].x * uLigInt[0].y, 0.02);
+     副光在这里是加法：暗面被补亮一点，明暗关系还在。
+     但主光被关掉（博物馆灯开关把 LIGHTS[0].inten 置零）时，分母只剩 0.05，
+     副光的 lam 除出来是几十倍 → 整块晶体过曝成白色。所以给分母加一个"副光总和的 45%"下限：
+     默认副光总和 1.61 → 0.72 < 主光 1.6，全开时逐位不影响现有观感；
+     主光关掉后由副光接手当主光（0.72 作分母，lam 落在 0.3~1.0 之间）。 */
+  float keyI = max(max(uLigInt[0].x, 0.45 * lamSum), 0.05);
+  float keyS = max(max(uLigInt[0].x * uLigInt[0].y, 0.45 * spSum), 0.02);
   lam = pow(lam / keyI, 1.12) * uKeyExpo;
   sp = sp / keyS * uSpec * 0.80;
   vec3 tint = uTintSpec > 0.5 ? vec3(0.35) + 0.65 * base : vec3(1.0);
@@ -2238,8 +2366,9 @@ void main() {
   // 还有一个下限：全透明（uAlpha=0）时晶面不能彻底消失，否则只剩一圈棱线，
   // 晶体看起来像塑料膜。留一点与面明暗相关的底alpha，各面仍有明暗差 → 看得出"棱角"。
   float floorA = 0.20 + 0.26 * clamp(uDiff * lam + sp, 0.0, 1.0);
-  float pa = clamp(max(uAlpha, floorA) + (1.0 - uAlpha) * surf, 0.0, 1.0);
-  frag = vec4(clamp(c, 0.0, 1.0), pa * alpha);
+  float pa = clamp(max(uAlpha, floorA) + (1.0 - uAlpha) * surf, 0.0, 1.0) * alpha;
+  // 预乘输出：画布按预乘 alpha 合成，颜色必须在这里先乘好（见 glInit 的 premultipliedAlpha）
+  frag = vec4(clamp(c, 0.0, 1.0) * pa, pa);
 }`;
 
 function glCompile(type, src) {
@@ -2281,7 +2410,12 @@ function glInit() {
     glc = document.createElement("canvas");
     gl = glc.getContext("webgl2", {
       alpha: true, antialias: true, depth: true,      // MSAA + 深度缓冲，两个白捡的升级
-      premultipliedAlpha: false,
+      /* 画布按**预乘 alpha** 合成：GL 里的混合是"预乘 over"（blendFunc(ONE, ONE_MINUS_SRC_ALPHA)），
+         画布声明成预乘后，浏览器合成时才不会把颜色再乘一遍 alpha。
+         旧版是 premultipliedAlpha:false + SRC_ALPHA/ONE_MINUS_SRC_ALPHA：缓冲里存的是预乘色、
+         alpha 却是 a²（混合对 alpha 通道也做了一次 SRC_ALPHA），合成时又按直通再乘一次 →
+         半透明晶体整体发暗，而且台面/基岩上会透出页面背景（"晶体下面的展台变透明了"）。 */
+      premultipliedAlpha: true,
       preserveDrawingBuffer: true,                    // 任意时刻（点导出按钮）都能 drawImage 读回
       powerPreference: "low-power",
     });
@@ -2301,13 +2435,16 @@ function glInit() {
   for (const n of ["uRot", "uDist", "uFoc", "uCx", "uCy", "uVw", "uVh", "uZn", "uZf",
                    "uLigDir", "uLigCol", "uLigInt", "uEnvDir", "uEnvCol", "uEnvPar",
                    "uAmb", "uDiff", "uSpec", "uShin", "uFres", "uIor", "uEnvI",
-                   "uMetal", "uAmbK", "uAmbT", "uTintSpec", "uTwoSided", "uAlpha", "uDisp", "uExpo", "uKeyExpo", "uShift", "uScale"]) glUni[n] = gl.getUniformLocation(glProg, n);
+                   "uMetal", "uAmbK", "uAmbT", "uTintSpec", "uTwoSided", "uAlpha", "uDisp", "uExpo", "uKeyExpo",
+                   // uFillGain 曾漏在这个名单外：glFrameUniforms 照样上传，但 location 是 undefined，
+                   // WebGL 静默丢弃 → 五盏副光的加成恒为 0（"六盏灯看不出区别"的真凶之一）
+                   "uFillGain", "uShift", "uScale"]) glUni[n] = gl.getUniformLocation(glProg, n);
   for (const n of ["aPos", "aNrm", "aCol", "aCen"]) glAttr[n] = gl.getAttribLocation(glProg, n);
   glVBO = gl.createBuffer();
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
   gl.enable(gl.BLEND);                              // 仅用于背面半透明片（alpha 0.92）
-  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);     // 预乘 over：着色器输出已乘好 alpha（见 premultipliedAlpha）
   return true;
 }
 
@@ -2342,8 +2479,9 @@ function glDepthRange(project, list, extraPts) {
   const insts = list && list.length ? list : [{ geo: GEO, pos: [0, 0, 0], scale: 1, yaw: 0 }];
   for (const it of insts) {
     if (!it.geo) continue;
-    for (const p0 of it.geo.P) {
-      const z = DIST - mv(R, instXform(it, p0))[2];
+    for (const p0 of (it.geo.framePts || it.geo.P)) {
+      // 与主通道的顶点变换逐项一致：主晶体不吃 groupYaw/pos（scInstPoint），附加晶体走 instXform
+      const z = DIST - mv(R, scInstPoint(it, p0))[2];
       if (z < lo) lo = z; if (z > hi) hi = z;
     }
   }
@@ -2376,7 +2514,7 @@ function glFrameUniforms(project, opts, zn, zf, lit) {
   gl.uniform3fv(glUni.uEnvCol, new Float32Array([...e[0].col, ...e[1].col, ...e[2].col]));
   gl.uniform3fv(glUni.uEnvPar, new Float32Array(
     [e[0].sharp, e[0].inten, 0, e[1].sharp, e[1].inten, 0, e[2].sharp, e[2].inten, 0]));
-  gl.uniform1f(glUni.uExpo, EXPO);
+  gl.uniform1f(glUni.uExpo, EXPO * envK());
   gl.uniform1f(glUni.uKeyExpo, KEY_EXPO);
   gl.uniform1f(glUni.uFillGain, FILL_GAIN);
 }
@@ -2384,8 +2522,11 @@ function glInstData(it) {
   const cm = it.main ? state.colorMode : (it.cm || "mineral");
   const uni = it.main ? state.uniform : (it.uni === undefined ? null : it.uni);
   const tw = it.main ? state.twinShow : "both";
-  // 顶点缓冲按「几何 + 配色 + 单形掩码」缓存：旋转/平移/缩放都只改 uniform，不重传
-  const bk = ((it.geo && it.geo.stamp) || 0) + "|" + cm + "|" + String(uni) + "|" + tw + "|" + (state.twinTint ? 1 : 0);
+  /* 顶点缓冲按「几何 + 配色 + 单形掩码」缓存：旋转/平移/缩放都只改 uniform，不重传。
+     键必须带主/附前缀：主晶体 stamp 从 1 起步（每重建一次 +1），附加晶体从 1000 起步，
+     拖滑杆重建上千次后两边会撞键——主晶体直接画出附加晶体的形状。 */
+  const bk = (it.main ? "M" : "E") + ((it.geo && it.geo.stamp) || 0) + "|" + cm + "|" + String(uni) + "|" + tw + "|" + (state.twinTint ? 1 : 0);
+  GL_USED.add(bk);
   let data = GL_BUF_CACHE.get(bk);
   if (!data) { data = glBuild(it.geo, cm, uni, tw); GL_BUF_CACHE.set(bk, data); }
   return { bk, data };
@@ -2402,10 +2543,15 @@ function glInstXform(it, R) {
    （桩查不出数学，只有真浏览器看得见）。 */
   const cg = Math.cos(state.groupYaw || 0), sg = Math.sin(state.groupYaw || 0);
   const RyG = [[cg, 0, sg], [0, 1, 0], [-sg, 0, cg]];
-  const Rt = it.main ? mm3(R, Ry) : mm3(mm3(R, RyG), Ry);
+  /* 晶簇整组摆放 G：主晶体已烤进顶点，附加晶体在这里补（与 instXform 同一位置：自转→缩放→
+     平移→落桌补偿→G→公转）。G 夹在"落桌补偿之后、公转之前"，所以 shift 也要先过 G。 */
+  const Gr = it.groupRot || null;
+  const RyGG = Gr ? mm3(RyG, Gr) : RyG;
+  const Rt = it.main ? mm3(R, Ry) : mm3(mm3(R, RyGG), Ry);
   const dOff = it.dropOff || null;
-  const shift = dOff ? [it.pos[0] + dOff[0], it.pos[1] + dOff[1], it.pos[2] + dOff[2]] : (it.pos || [0, 0, 0]);
-  return { Ry, RyG, Rt, shift };
+  let shift = dOff ? [it.pos[0] + dOff[0], it.pos[1] + dOff[1], it.pos[2] + dOff[2]] : (it.pos || [0, 0, 0]);
+  if (Gr) shift = mv(Gr, shift);
+  return { Ry, RyG, RyGG, Rt, shift };
 }
 function glInstMaterial(it, M) {
   const Mi = it.M || M;
@@ -2435,6 +2581,13 @@ function glRender(project, M, opts, list) {
   if (!insts.length || !insts.every(it => it.geo && it.geo.faces.length)) return false;
   glLastOpts = opts;                       // 测试要拿它比对 GL/2D 投影是否同源
   glLastProject = project;                 // 诊断钩子 cwDiag() 要用
+  /* 缓冲缓存按帧淘汰：每次 rebuildGeometry 都会换一个新 stamp（新键），
+     不淘汰的话拖几下拆解滑杆就能堆出上千份顶点数组。超过 64 份时清掉上一帧没用到的。 */
+  if (GL_BUF_CACHE.size > 64) {
+    const keep = GL_USED;
+    for (const k of [...GL_BUF_CACHE.keys()]) if (!keep.has(k)) GL_BUF_CACHE.delete(k);
+  }
+  GL_USED = new Set();
   const vw = opts.vw, vh = opts.vh, dpr = opts.dpr || 1;
   const key = Math.round(vw * dpr) + "x" + Math.round(vh * dpr);
   if (key !== glSize) {
@@ -2461,6 +2614,10 @@ function glRender(project, M, opts, list) {
   }
   gl.useProgram(glProg);   // 预通道/场景绘制切到了别的程序：晶体循环前必须切回来，
                            // 否则晶体的 uniform 全部上传到错误程序上，画面上晶体直接消失
+  /* 倒影预通道会用**倒影自己的深度范围**（zn2/zf2）调一次 glFrameUniforms，
+     而它调的就是这个程序。切回来之后必须把主通道的 zn/zf 重新上传，
+     否则晶体的深度映射用的是倒影的范围 → 近裁/远裁错位，晶体被切掉或深度精度浪费。 */
+  gl.uniform1f(glUni.uZn, zn); gl.uniform1f(glUni.uZf, zf);
   const S = GL_STRIDE * 4;
   gl.bindBuffer(gl.ARRAY_BUFFER, glVBO);
   gl.enableVertexAttribArray(glAttr.aPos); gl.vertexAttribPointer(glAttr.aPos, 3, gl.FLOAT, false, S, 0);
@@ -2517,7 +2674,7 @@ function cwDiag() {
   out.canReadBackGL = !!(gl && glc && glc.width > 1);
   out.scene = { fail: scFailMsg, program: !!scProg, shadowPass: !!scShProg,
                 targets: scFBOK && !!scShadowFBO && !!scReflFBO, reflSize: scReflKey,
-                worldLights: MW ? MW.dirs.slice(0, 3).map(d => museDirAngles(d)) : null };
+                worldLights: MW ? MUSE_LAMPS.map(i => museDirAngles(MW.dirs[i])) : null };
   if (gl && scProg && gl.getError) { const e = gl.getError(); if (e) out.glError = e; }
   return out;
 }
@@ -2576,13 +2733,47 @@ const restActive = () => (state.bg === "wood" || state.bg === "white" || state.b
    刚体"自然躺倒"的判据来自静力学：以面 F 为支撑时，刚体站得住 ⟺ 重心在 F 上的
    竖直投影落在 F 的支撑多边形内。算法：
      ① 用散度定理算整块晶体（含双晶并集）的体积重心；
-     ② 对每个晶面假设"以它为支撑"：求把该面法线转到"竖直向下"的最小旋转；
-     ③ 旋转后检查重心投影是否落在面内、离边是否够远（太贴边一碰就翻，不算稳定）；
+     ② 候选支撑面：先每个晶面（第一级）；晶面不是支撑面说明形体非凸（双晶并集），
+        再枚举顶点凸包的面（第二级，见下），两级一起比分数取最优；
+     ③ 每个候选面都要通过同一套判据：是真正的支撑面（全部顶点都在它的内侧——非凸的
+        双晶并集里，"把某个面转朝下"并不保证它就是最低面，另一个体的角会戳到台面以下）、
+        重心投影落在支撑多边形内、离边够远（太贴边一碰就翻，不算稳定）；
      ④ 在稳定候选里选「边距 / 重心高度」最大者（抗翻倒最强），
         同分时轻微偏好 c 轴朝上的姿态（教科书观感）。
+     ⑤ 例外：数据里被 cutBottom 切出来的平底（form === -2）是作者有意指定的"底面"
+        （日本律双晶的 ✓ 形底面就是它），它走同一套判据，站得住就用它，不跟侧面比分数。
    没有任何稳定面（极端尖锥）就返回 null：保持原姿态，宁可站着也别乱躺。
+   keepIfStable（晶簇整组摆放用）：当前朝向本身站得住就直接返回 null，不翻。
    一帧一次解析求解，无逐帧积分——和"放在桌上"的接触求解同一哲学。 */
-function restRotationOf(faces) {
+/* ── 作者切出来的"平底"朝向 ───────────────────────────────────────────────
+   cutBottom 切平后补上的截断面（form === -2）不是"摆放"而是模型本身：不管有没有台面、
+   不管只看 A 还是只看 B，整个晶体都以「平底朝下」为标准朝向。
+   取自变体数据（v.v / v.f / v.form）而不是画出来的 faces——截断面在数据里挂在个体 A 名下，
+   只看 B 时它已经被滤掉了，可两个体仍必须同向。
+   注意这不是"翻 180°"：截断面与 c 轴成 42.3°，翻 180° 只会把平底从朝上变成朝下偏 42°；
+   要正好贴地得绕 V 形平面的法线转 137.7°（与下面 tryPlane 同一套 qAxis）。 */
+function baseRotationOf(v) {
+  if (!v || !v.f || !v.form) return null;
+  const at = (i) => [v.v[i * 3], v.v[i * 3 + 1], v.v[i * 3 + 2]];
+  let n = null;
+  for (let fi = 0; fi < v.f.length; fi++) {
+    if (v.form[fi] !== -2) continue;
+    const L = v.f[fi];
+    const nn = unit(cross(sub(at(L[1]), at(L[0])), sub(at(L[2]), at(L[0]))));
+    if (!n) n = nn;
+    else if (dot(nn, n) < 1 - 1e-6) return null;      // 截断面不止一个方向：不猜，交给自然摆放
+  }
+  if (!n) return null;
+  const down = [-SC_PRE_N[0], -SC_PRE_N[1], -SC_PRE_N[2]];
+  const c = cross(n, down), s = Math.hypot(c[0], c[1], c[2]);
+  const d = clamp(dot(n, down), -1, 1);
+  if (s < 1e-7 && d > 0) return null;                 // 已经朝下：恒等
+  return s < 1e-7
+    ? qToMat(qNorm(qAxis(...perp(n), Math.PI)))       // 面朝正上：绕任一水平轴翻 π
+    : qToMat(qNorm(qAxis(c[0] / s, c[1] / s, c[2] / s, Math.atan2(s, d))));
+}
+
+function restRotationOf(faces, keepIfStable) {
   if (!faces || faces.length < 4) return null;
   let V6 = 0, Cx = 0, Cy = 0, Cz = 0;
   for (const f of faces) {
@@ -2598,6 +2789,17 @@ function restRotationOf(faces) {
   const C = [Cx / (4 * V6), Cy / (4 * V6), Cz / (4 * V6)];   // V=V6/6，重心系数 1/24
   const up = SC_PRE_N;
   const down = [-up[0], -up[1], -up[2]];
+  const pts = [], seenP = new Set();
+  for (const f of faces) for (const p of f.pts) {
+    const k = p[0].toFixed(5) + "," + p[1].toFixed(5) + "," + p[2].toFixed(5);
+    if (!seenP.has(k)) { seenP.add(k); pts.push(p); }
+  }
+  if (pts.length < 4) return null;
+  const ext = Math.max(...pts.map(p => Math.hypot(p[0], p[1], p[2]))) || 1;
+  /* 顶点数据是按 1e-5 量级舍入后写进 index.html 的：同一晶面的四个角点互相之间能差出
+     7e-6（方解石菱面体实测），所以"共面 / 没戳出去"的容差不能按 1e-6 给，否则凸单晶的
+     晶面会被误判成非支撑面。1e-4·ext 远小于任何真实的几何起伏（戳出平面至少是整个棱长）。 */
+  const eps = 1e-4 * ext;
   const ptInPoly = (pt, poly) => {
     let inn = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -2617,37 +2819,186 @@ function restRotationOf(faces) {
     return m;
   };
   let best = null, bestScore = -1e9;
-  for (const f of faces) {
-    const n = unit(f.n);
-    const c = cross(n, down);
-    const s = Math.hypot(c[0], c[1], c[2]);
-    const d = clamp(dot(n, down), -1, 1);
-    let M;
-    if (s < 1e-7) {
-      if (d > 0) continue;                        // 面已朝下：恒等（本就躺着）
-      const ax = perp(n);                         // 面朝正上：绕任一水平轴翻 π
-      M = qToMat(qNorm(qAxis(ax[0], ax[1], ax[2], Math.PI)));
-    } else {
-      M = qToMat(qNorm(qAxis(c[0] / s, c[1] / s, c[2] / s, Math.atan2(s, d))));
-    }
-    const Mp = f.pts.map(p => mv(M, p));
-    const hFace = avg(Mp.map(p => dot(p, up)));
-    const Cm = mv(M, C);
-    const hC = dot(Cm, up) - hFace;               // 重心离支撑面的高度
-    if (hC < 1e-4) continue;
-    const u = perp(down), v = cross(down, u);
-    const poly = Mp.map(p => [dot(p, u), dot(p, v)]);
-    const cpt = [dot(Cm, u), dot(Cm, v)];
-    if (!ptInPoly(cpt, poly)) continue;           // 重心投影在面外：站不住
-    const fc = avg(poly);
-    const faceR = Math.max(...poly.map(p => Math.hypot(p[0] - fc[0], p[1] - fc[1]))) || 1e-6;
+  let baseBest = null, baseScore = -1e9, baseRest = false;
+  let nonConvex = false;                                          // 有晶面不是支撑面 → 非凸（双晶/凹习性）
+  let marginK = 0.10;                                             // 稳定边距：重心投影离支撑多边形边的距离 ≥ 10% 多边形半径
+  /* 支撑判据（tryPlane 与"作者朝向是否已经站得住"共用）：支撑多边形 ≥3 点、重心投影落在
+     多边形内、离边够远。返回 { hC 重心离支撑面的高度, margin 离边距离 } 或 null。 */
+  const supportOf = (n, off) => {
+    const hC = off - dot(n, C);                                  // 重心离支撑面的高度
+    if (hC < 1e-4) return null;
+    const on = pts.filter(p => Math.abs(dot(n, p) - off) <= eps);
+    if (on.length < 3) return null;
+    const u = perp(n), v = cross(n, u);
+    const poly = scHull2D(on.map(p => [dot(p, u), dot(p, v)]));
+    if (!poly || poly.length < 3) return null;
+    const cpt = [dot(C, u), dot(C, v)];
+    if (!ptInPoly(cpt, poly)) return null;                       // 重心投影在支撑多边形外：站不住
+    let fx = 0, fy = 0;                                          // 多边形顶点均值（avg 只吃标量，别用它平均点）
+    for (const q of poly) { fx += q[0]; fy += q[1]; }
+    const faceR = Math.max(...poly.map(q => Math.hypot(q[0] - fx / poly.length, q[1] - fy / poly.length))) || 1e-6;
     const margin = distToEdges(cpt, poly);
-    if (margin < 0.10 * faceR) continue;          // 太贴边：不稳定
-    const cUp = Math.max(0, dot(mv(M, [0, 0, 1]), up));
-    const score = margin / hC + 0.05 * cUp;
-    if (score > bestScore) { bestScore = score; best = M; }
+    if (margin < marginK * faceR) return null;                    // 太贴边：不稳定
+    return { hC, margin };
+  };
+  /* 作者指定的"底面"：cutBottom 切平后补上的截断面（form === -2）。它先过同一套判据
+     （真支撑面 / 重心投影在支撑多边形内 / 边距够），站得住就用它——不跟"重心更低的侧面"
+     比分数，否则求解器会把整块晶体放倒去追求稳定：日本律双晶的 ✓ 形底面是平的，就该贴桌。 */
+  const basePl = [];
+  for (const f of faces) {
+    if (f.form !== -2) continue;
+    const n = unit(f.n), off = dot(n, f.pts[0]);
+    if (!basePl.some(b => dot(b.n, n) > 1 - 1e-6 && Math.abs(b.off - off) <= eps)) basePl.push({ n, off });
   }
-  return best;
+  const isBase = (n, off) => basePl.some(b => dot(b.n, n) > 1 - 1e-6 && Math.abs(b.off - off) <= eps);
+  /* 候选支撑面统一判据：n 朝外（旋转后朝下），off = 平面到原点的有向距离 */
+  const tryPlane = (n, off, isFace) => {
+    for (const p of pts) if (dot(n, p) - off > eps) {             // 有顶点戳到平面外侧：不是支撑面
+      if (isFace) nonConvex = true;
+      return;
+    }
+    const st = supportOf(n, off);
+    if (!st) return;
+    const isB = isBase(n, off);
+    const c = cross(n, down), s = Math.hypot(c[0], c[1], c[2]);
+    const d = clamp(dot(n, down), -1, 1);
+    if (s < 1e-7 && d > 0) { if (isB) baseRest = true; return; }   // 面已朝下：恒等（本就躺着）
+    const M = s < 1e-7
+      ? qToMat(qNorm(qAxis(...perp(n), Math.PI)))                // 面朝正上：绕任一水平轴翻 π
+      : qToMat(qNorm(qAxis(c[0] / s, c[1] / s, c[2] / s, Math.atan2(s, d))));
+    const cUp = Math.max(0, dot(mv(M, [0, 0, 1]), up));
+    const score = st.margin / st.hC + 0.05 * cUp;
+    if (score > bestScore) { bestScore = score; best = M; }
+    if (isB && score > baseScore) { baseScore = score; baseBest = M; }
+  };
+  /* 晶簇整组摆放用：作者朝向本身站得住就不翻（返回 null）——已经摆好的标本组合保持原样，
+     也省掉整轮候选枚举（拖动附加晶体时每帧都要重解）。这里只要求"重心投影落在支撑多边形内"
+     （marginK = 0）：标本组合常常只靠一小块底面立着，10% 的安全边距会把摆好的组合判成站不住。 */
+  if (keepIfStable) {
+    marginK = 0;
+    let off = -1e9;
+    for (const p of pts) off = Math.max(off, dot(down, p));
+    const ok = supportOf(down, off);
+    marginK = 0.10;
+    if (ok) return null;
+  }
+  /* 候选枚举：晶面 → 非凸时再走顶点凸包切面。整组摆放时若 10% 的安全边距把所有候选都否掉
+     （相距较远的两个个体只有很窄的接触多边形，边距永远不够），退一步：只要重心投影落在支撑
+     多边形内就算站得住——总比让整组金鸡独立在针尖上强。单晶不放松，行为一个字节都不变。 */
+  const solve = () => {
+    best = null; bestScore = -1e9; baseBest = null; baseScore = -1e9; baseRest = false; nonConvex = false;
+    // ── 第一级：晶面 ──
+    for (const f of faces) {
+      const n = unit(f.n);
+      tryPlane(n, dot(n, f.pts[0]), true);
+    }
+    if (!nonConvex) return baseRest ? null : (baseBest || best);    // 凸体：支撑面就是晶面，第二级没有新候选
+
+    /* ── 第二级：多点支撑（顶点凸包面）──────────────────────────────────────
+       第一级只试"单个晶面朝下"。穿插型与 V 形双晶的重心投影永远落在任何单个晶面之外
+       （石英日本律 54 个面全被"重心在面外"否决），于是整块双晶只能金鸡独立：石英日本律
+       只有 2 个顶点着地、其余部分悬在台面上方 0.3–0.9 个单位。
+       刚体还有一类稳定姿态：台面同时托住三个（或更多）顶点，支撑面就是顶点凸包的一个面。
+       找法（过凸包棱找切面，比枚举三元组省两个数量级）：
+         ① 候选支撑点 = 若干方向上的极值点（凸包顶点一定在某个方向上取到极值）；
+         ② 对每对候选点连棱，把其余点投到垂直于这条棱的平面里：从原点（棱）向点集作
+            两条切线，切点与棱确定的两个平面就是过这条棱的支撑面（张角超过 180° 时不存在）；
+         ③ 平面交给 tryPlane 统一判据（支撑性 / 支撑多边形 / 稳定性 / 评分）。
+       只在非凸时才走这一级：凸体的支撑面恰好就是晶面本身，第二级翻不出新候选，
+       单晶与已有姿态的晶体一个都不会变；非凸时与第一级一起比分数，取最优。 */
+    const cand = [], seenC = new Set();
+    const NDIR = 256;
+    for (let i = 0; i < NDIR; i++) {
+      const y = 1 - 2 * (i + 0.5) / NDIR, rr = Math.sqrt(Math.max(0, 1 - y * y)), th = i * 2.399963229728653;
+      const d = [rr * Math.cos(th), rr * Math.sin(th), y];
+      let m = -1e9;
+      for (const p of pts) { const v = dot(p, d); if (v > m) m = v; }
+      for (const p of pts) if (dot(p, d) >= m - eps && !seenC.has(p)) { seenC.add(p); cand.push(p); }
+    }
+    if (pts.length <= 48) { cand.length = 0; for (const p of pts) cand.push(p); }   // 点少时全用，不漏面
+    const seenPl = new Set();
+    for (let a = 0; a < cand.length; a++) for (let b = a + 1; b < cand.length; b++) {
+      const A = cand[a], B = cand[b];
+      const ax = sub(B, A), l = Math.hypot(ax[0], ax[1], ax[2]);
+      if (l < 1e-9) continue;
+      const w = [ax[0] / l, ax[1] / l, ax[2] / l];
+      const u0 = perp(w), v0 = cross(w, u0);
+      const arr = [];
+      for (const p of pts) {
+        const r = sub(p, A), x = dot(r, u0), y = dot(r, v0);
+        if (Math.abs(x) < eps && Math.abs(y) < eps) continue;          // 就在棱上
+        arr.push([Math.atan2(y, x), p]);
+      }
+      if (arr.length < 2) continue;
+      arr.sort((p, q) => p[0] - q[0]);
+      let gi = 0, gap = -1;
+      for (let i = 0; i < arr.length; i++) {
+        const j = (i + 1) % arr.length;
+        let g = arr[j][0] - arr[i][0];
+        if (j === 0) g += 2 * Math.PI;
+        if (g > gap) { gap = g; gi = i; }
+      }
+      if (2 * Math.PI - gap > Math.PI + 1e-9) continue;               // 张角超过 180°：过这条棱没有支撑面
+      for (const Cc of [arr[gi][1], arr[(gi + 1) % arr.length][1]]) {
+        const cr = cross(sub(B, A), sub(Cc, A)), cl = Math.hypot(cr[0], cr[1], cr[2]);
+        if (cl < 1e-12) continue;
+        const n = [cr[0] / cl, cr[1] / cl, cr[2] / cl];
+        const off = dot(n, A);
+        let hi = -1e9, lo = 1e9;
+        for (const p of pts) { const v = dot(n, p) - off; if (v > hi) hi = v; if (v < lo) lo = v; }
+        let nn = n, oo = off;
+        if (hi > eps) { if (lo < -eps) continue; nn = [-n[0], -n[1], -n[2]]; oo = -off; }   // 翻到朝外
+        const key = nn.map(x => Math.round(x * 1e4)).join(",") + "|" + Math.round(oo * 1e4);
+        if (seenPl.has(key)) continue;
+        seenPl.add(key);
+        tryPlane(nn, oo);
+      }
+    }
+    return baseRest ? null : (baseBest || best);
+  };
+  const res = solve();
+  if (res || !keepIfStable) return res;
+  marginK = 0;                                                     // 整组摆放的退一步：只要重心在支撑多边形内
+  return solve();
+}
+
+/* ── 晶簇整组摆放 ───────────────────────────────────────────────────────────
+   主晶体 + 全部附加晶体是一块刚体：可以整体歪倒，但彼此的相对位置不许变（旧版每颗各自
+   解摆放，摆在桌上就"躺平分开了"）。做法：把每颗附加晶体按"摆放之前"的作者朝向摆到位
+   （自转 / 缩放 / 位置 + 落桌补偿，与 sceneList 同一套算式），合成一份整组的面，交给同一个
+   静力学求解器；作者朝向本身站得住就不翻（keepIfStable），已经摆好的标本组合保持原样。
+   返回的旋转烤进主晶体顶点，附加晶体在实例变换里补同一转（见 instXform / glInstXform）。 */
+function groupRestRotation(mainFaces, authoredPts) {
+  const up = SC_PRE_N;                       // 摆放之前、groupYaw = 0 的模型系里，竖直方向就是台面法线
+  let hRef = 1e9;
+  for (const v of authoredPts) hRef = Math.min(hRef, dot(v, up));
+  const all = mainFaces.map(f => ({ pts: f.pts, n: f.n, form: f.form }));
+  for (const e of state.extras) {
+    const g = geoForExtra(e);
+    if (!g || !g.faces.length) continue;
+    const k = e.scale == null ? 1 : e.scale;
+    const drop = e.settle ? settleDropOf(g, e, up, hRef, moundScene()) : null;
+    for (const f of g.faces) {
+      const pts = f.pts.map(p => {
+        const q = rotYv(p, e.yaw || 0);
+        const w = [q[0] * k + e.pos[0], q[1] * k + e.pos[1], q[2] * k + e.pos[2]];
+        return drop ? [w[0] + drop[0], w[1] + drop[1], w[2] + drop[2]] : w;
+      });
+      all.push({ pts, n: unit(rotYv(f.n, e.yaw || 0)), form: 0 });   // 附加晶体不参与"作者指定的平底"判据
+    }
+  }
+  return restRotationOf(all, true);
+}
+/* 当前几何是按哪一组附加晶体参数解出来的：draw() 靠它判断附加晶体变了要不要重解整组摆放。
+   整组摆放不生效（无台 / 没开自然摆放 / groupYaw≠0 / 带基质圆丘）时恒为空串，不触发重建。 */
+function groupKey() {
+  if (!restActive() || !state.extras.length || state.groupYaw || moundScene()) return "";
+  let k = state.base + "|";
+  for (const e of state.extras) {
+    k += [e.mineralId, e.habitId, e.mask, e.pos[0], e.pos[1], e.pos[2],
+          e.scale == null ? 1 : e.scale, e.yaw || 0, e.settle ? 1 : 0].join(",") + ";";
+  }
+  return k;
 }
 
 const SC_VS = `#version 300 es
@@ -2698,10 +3049,10 @@ uniform sampler2D uTex;
 uniform float uMat;
 uniform float uCm;
 uniform vec4 uPed;
-uniform vec3 uLampP[3];
-uniform vec3 uLampA[3];
-uniform vec3 uLampW[3];
-uniform float uLampWs[3];
+uniform vec3 uLampP[4];
+uniform vec3 uLampA[4];
+uniform vec3 uLampW[4];
+uniform float uLampWs[4];
 uniform float uLampD;
 uniform vec2 uCone;
 uniform float uGain;
@@ -2767,12 +3118,12 @@ float shadowF(vec3 p) {
   }
   return mix(1.0, s / 12.0, uShadowK);
 }
-/* 三盏射灯（视空间点光源）：锥形光池（外锥→内锥渐亮）+ 距离衰减（瞄准点处 = 1）+ N·L；
-   只有主灯（i=0）走阴影图——轮廓灯/补光强度低，影子叠影只会把台面搅脏。 */
+/* 四盏射灯（视空间点光源）：锥形光池（外锥→内锥渐亮）+ 距离衰减（瞄准点处 = 1）+ N·L；
+   只有主灯（i=0）走阴影图——轮廓灯/补光/后侧灯强度低，影子叠影只会把台面搅脏。 */
 void lamps(vec3 n, vec3 v, out vec3 dif, out float spc) {
   dif = vec3(0.0);
   spc = 0.0;
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     vec3 toL = uLampP[i] - vPos;
     float d = length(toL);
     vec3 l = toL / max(d, 1e-4);
@@ -2811,10 +3162,11 @@ void main() {
   vec3 n = normalize(vNrm);
   vec3 v = normalize(vec3(0.0, 0.0, uDist) - vPos);
   if (uMat > 5.5) {
-    /* 灯口光晕：朝相机的加法混合小面片，从中心向外指数衰减（灯"开着"的信号） */
+    /* 灯口光晕：朝相机的加法混合小面片，从中心向外指数衰减（灯"开着"的信号）。
+       预乘画布上的加法混合：只加光、不加覆盖率（alpha=0），否则会把背后的页面压暗。 */
     float d2 = dot(vLocal, vLocal);
     float a = uEmit * (0.85 * exp(-d2 * 9.0) + 0.14 * exp(-d2 * 2.2)) * max(0.0, 1.0 - d2 * 0.25);
-    frag = vec4(uColor * a, a);
+    frag = vec4(uColor * a, 0.0);
     return;
   }
   if (uMat > 0.5) {
@@ -2831,10 +3183,12 @@ void main() {
       /* 玻璃：透过台面看到的是黑房间，本体近乎不可见；看得见的是三样东西——
          ① 光池里被板体散射出来的一层薄雾 ② 射灯的高光带 ③ 磨边里"导光"的亮边（越靠棱越亮） */
       float lum = dot(dif, vec3(0.30, 0.55, 0.15));
-      float ed = (vLocN.z > 0.5) ? min(uPed.x - abs(vObj.x), uPed.y - abs(vObj.y)) * uCm : 0.0;
+      // 磨边导光：越靠棱越亮。背板顶面（法线朝上，vLocN.z>0.5）上 uPed.x/y 是底板半宽，
+      // 背板比底板窄或点落在板外时 ed 会是负数 → exp(-ed·0.75) 爆到 e³ 以上，整块板发白。
+      float ed = (vLocN.z > 0.5) ? max(0.0, min(uPed.x - abs(vObj.x), uPed.y - abs(vObj.y))) * uCm : 0.0;
       vec3 glow = vec3(0.70, 0.93, 0.97) * (0.05 + 0.95 * lum) * exp(-ed * 0.75);
       col = uColor * (dif * uGain * ao) + glow * 0.55 + uLigCol[0] * (spc * uSpec);
-    } else if (uMat < 5.5) {
+    } else if (uMat > 4.5 && uMat < 5.5) {
       /* 围岩基岩：射灯照明（与台面同一组灯、同一张阴影图）+ 噪声起伏的反照率 + 丘脚压暗。
          黑底标本照也走这里：走通用路径时它是六灯均匀照明下的一块浅色扁饼，
          边缘一圈硬折线，和"展柜里打着灯的标本"完全脱节。uPed.w = 丘高（世界单位）。 */
@@ -2859,22 +3213,27 @@ void main() {
         r = (r + r4 * 0.5) / 3.0;
       }
       float kr = F * uReflK;
-      col = col * (1.0 - kr * 0.6) + r.rgb * r.a * kr;
+      // 倒影图是预乘 alpha（晶体着色器输出已乘好）：颜色直接加，覆盖按 r.a 压暗台面。
+      // 旧版写成 r.rgb * r.a —— 预乘色再乘一次 alpha，半透明晶体的倒影被乘成 a²（几乎看不见）。
+      col = col * (1.0 - kr * r.a * 0.6) + r.rgb * kr;
     }
     frag = vec4(clamp(col * uExpo, 0.0, 1.0), 1.0);
     return;
   }
-  float lam = 0.0, sp = 0.0;
+  float lam = 0.0, sp = 0.0, lamSum = 0.0, spSum = 0.0;
   for (int i = 0; i < 6; i++) {
     vec3 l = normalize(uLigDir[i]);
     float inten = uLigInt[i].x, spec = uLigInt[i].y;
     float gain = (i == 0) ? 1.0 : uFillGain;
     lam += gain * inten * max(0.0, dot(n, l));
+    if (i > 0) lamSum += inten;              // 只累副光（见 GL_FS）
     vec3 hv = normalize(l + v);
     sp += gain * inten * spec * pow(max(0.0, dot(n, hv)), uShin);
+    if (i > 0) spSum += inten * spec;
   }
-  float keyI = max(uLigInt[0].x, 0.05);
-  float keyS = max(uLigInt[0].x * uLigInt[0].y, 0.02);
+  // 与 GL_FS 同式：分母取主光，并给"副光总和的 45%"下限（主光被关掉时不过曝）
+  float keyI = max(max(uLigInt[0].x, 0.45 * lamSum), 0.05);
+  float keyS = max(max(uLigInt[0].x * uLigInt[0].y, 0.45 * spSum), 0.02);
   lam = pow(lam / keyI, 1.12) * uKeyExpo;
   sp = sp / keyS * uSpec * 0.80;
   vec3 base = uColor;
@@ -2886,7 +3245,7 @@ void main() {
   if (uHasTex > 0.5) base *= texture(uTex, vUV).rgb;
   float sh = (uShadowK > 0.0) ? shadowF(vObj) : 1.0;     // 基岩也接主灯的影子（晶体压在基质上的暗块）
   vec3 c = base * (uAmbK * uAmbT * (0.45 + 0.55 * sh) + 0.62 * lam * sh) + sp * sh;
-  frag = vec4(clamp(c * uExpo, 0.0, 1.0), uAlpha);
+  frag = vec4(clamp(c * uExpo, 0.0, 1.0) * uAlpha, uAlpha);   // 预乘输出（见 glInit）
 }`;
 
 /* 台面网格：桌面（顶面 + 四侧裙板，看得见厚度才像桌子）+ 一张微斜 4° 的纸。
@@ -3068,7 +3427,7 @@ function scMatrixMesh(noRim) {
 
 let scReady = false, scProg = null, scTableBuf = null, scPaperBuf = null, scShadowBuf = null;
 let scTableN = 0, scPaperN = 0, scMatrixN = 0, scMatrixNRN = 0, scTex = null, scTexImg = null;
-let scMatrixNRBuf = null;
+let scMatrixBuf = null, scMatrixNRBuf = null;   // 基岩网格（带垂边 / 黑底标本照的无垂边版）
 let scPedBuf = null, scPedBackBuf = null, scPedN = 0, scPedBackN = 0, scPedKey = "";
 let scLampBuf = null, scLampN = 0, scGlowBuf = null, scGlowN = 0;
 let scFailMsg = null;                 // 场景程序（展台/基岩/灯模）编译链接失败的原因；null = 正常
@@ -3239,12 +3598,14 @@ function scHull2D(pts) {
 }
 /* 每帧接触求解：台面（模型空间 z=0 平面，经 SC_PRE 预倾）沿自己的法线平移到
    「托住所有晶体」的最低支撑位置。d = min(晶体顶点·n_m)，世界位移 = (d−ε)·R·n_m。
-   附加晶体也参与（各自的 instXform 之后一起量）。 */
+   附加晶体也参与（各自的 instXform 之后一起量）。
+   只量**实际画出来的点**（drawPts）：GEO.P 还留着另一个体的顶点（只看 A/B 时），
+   按它算台面会被压到看不见的地方，画出来的那个体整块悬空。 */
 function scContact(project, insts) {
   let d = 1e9;
   for (const it of insts) {
     if (!it.geo) continue;
-    for (const p of it.geo.P) {
+    for (const p of (it.geo.drawPts || it.geo.P)) {
       const q = scInstPoint(it, p);
       const v = dot(q, SC_PRE_N);
       if (v < d) d = v;
@@ -3265,7 +3626,7 @@ function scShadowFan(contact, project, insts) {
   const flat = [];
   for (const it of insts) {
     if (!it.geo) continue;
-    for (const p of it.geo.P) {
+    for (const p of (it.geo.drawPts || it.geo.P)) {
       const q = scInstPoint(it, p);
       const W = mv(project.R, q);
       const t = dot(sub(W, contact.P0), n) / den;
@@ -3384,10 +3745,14 @@ function m4ortho(l, r, b, t, n, f) {
           -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1];
 }
 /* 展台材质（三场景各一套）：mat 着色分支 / gain 曝光 / floor 光池外的底光 /
-   spec+shin 缎面高光 / refl+f0+blur 倒影（强度 / 菲涅耳 F0 / 模糊像素）/ ao 接触暗化 / shadow 影深 */
+   spec+shin 缎面高光 / refl+f0+blur 倒影（强度 / 菲涅耳 F0 / 模糊像素）/ ao 接触暗化 / shadow 影深
+   gain / floor 是用户反馈"整体环境都不亮"之后抬过的默认值：木台反照率只有 ~0.10（深色胡桃木），
+   原来 gain 1.6 + floor 0.05 时台面在光池里只有 46/255、池外 13/255，整张桌子读成一块黑。
+   白台反照率 0.90，池外原来只有 55/255，floor 抬到 0.19。玻璃台保持不动（它本来就是"透过台面看黑房间"）。
+   想要更亮/更暗走「环境亮度」滑杆（全局曝光，0.3–3.0）。 */
 const PED_LOOKS = {
-  wood:  { mat: 1, gain: 1.6,  floor: 0.05, spec: 0.14, shin: 26, refl: 1.4, f0: 0.05, blur: 5, ao: 0.70, shadow: 0.82 },
-  white: { mat: 2, gain: 0.72, floor: 0.05, spec: 0.03, shin: 8,  refl: 0.35, f0: 0.04, blur: 9, ao: 0.60, shadow: 0.80, color: [0.90, 0.91, 0.93] },
+  wood:  { mat: 1, gain: 3.0,  floor: 0.80, spec: 0.14, shin: 26, refl: 1.4, f0: 0.05, blur: 5, ao: 0.70, shadow: 0.82 },
+  white: { mat: 2, gain: 0.72, floor: 0.19, spec: 0.03, shin: 8,  refl: 0.35, f0: 0.04, blur: 9, ao: 0.60, shadow: 0.80, color: [0.90, 0.91, 0.93] },
   glass: { mat: 3, gain: 0.6,  floor: 0.0,  spec: 0.95, shin: 64, refl: 4.5, f0: 0.05, blur: 0, ao: 0.50, shadow: 0.70, color: [0.62, 0.78, 0.84] },
 };
 const isPedScene = () => state.bg === "wood" || state.bg === "white" || state.bg === "glass";
@@ -3412,7 +3777,7 @@ function scRigFor(project, insts) {
   let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9, bz1 = -1e9;
   for (const it of insts) {
     if (!it.geo) continue;
-    for (const p of it.geo.P) {
+    for (const p of (it.geo.framePts || it.geo.P)) {
       const q = scInstPoint(it, p);
       if (q[0] < bx0) bx0 = q[0]; if (q[0] > bx1) bx1 = q[0];
       if (q[1] < by0) by0 = q[1]; if (q[1] > by1) by1 = q[1];
@@ -3424,14 +3789,16 @@ function scRigFor(project, insts) {
   const T = [0, 0, -s];                                     // 模型系原点在台面系里的位置（= 光空间原点）
   const Taim = [0, 0, 0.35 * h];                            // 瞄准点取 35% 高：光池落在标本脚下。瞄准晶体中心时锥轴落到标本身后
   const Lw = [], Lp = [], lampPv = [], lampAv = [];
-  for (let i = 0; i < 3; i++) {
-    let w = unit(MW ? MW.dirs[i] : mv(Rt, LIGHTS[i].dir));    // 矿物页：世界系灯位；其余场合：相机上的灯
+  for (let i = 0; i < MUSE_LAMPS.length; i++) {
+    const li = MUSE_LAMPS[i];
+    let w = unit(MW ? MW.dirs[li] : mv(Rt, LIGHTS[li].dir));    // 矿物页：世界系灯位；其余场合：相机上的灯
     if (w[2] < 0.17) w = unit([w[0], w[1], 0.17]);           // 展台场景：灯不能低于台面上方 10°（补光在灯组里是"前下"）
     Lw.push(w);
     // 背板立着时灯不能躲到板后面：板高 60cm，后方的灯挂 30cm 高会被整块挡住——灯模藏进板里，光却还照得过来。
-    // 把这盏灯的灯距缩到板前（朝向不变，仍瞄准标本）
+    // 把这盏灯的灯距缩到板前（朝向不变，仍瞄准标本）。
+    // 下限按真实厘米定（18cm），不按灯距的比例：板面位置是固定的，灯距滑杆拉大时比例下限会把灯又顶回板后
     let dist = P.lampDist;
-    if (ped && state.backboard && w[1] > 0.05) dist = Math.max(P.lampDist * 0.35, Math.min(dist, (P.Dp * 0.92 - Taim[1]) / w[1]));
+    if (ped && state.backboard && w[1] > 0.05) dist = Math.max(Math.min(P.lampDist, 18 / P.cm), Math.min(dist, (P.Dp * 0.92 - Taim[1]) / w[1]));
     const p = [Taim[0] + w[0] * dist, Taim[1] + w[1] * dist, Taim[2] + w[2] * dist];
     const pv = mv(R, p);
     Lp.push(p);
@@ -3442,7 +3809,7 @@ function scRigFor(project, insts) {
   for (const it of insts) {
     if (!it.geo) continue;
     let best = null, bz = 1e9;
-    for (const p of it.geo.P) {
+    for (const p of (it.geo.drawPts || it.geo.P)) {
       const q = scInstPoint(it, p);
       if (q[2] < bz) { bz = q[2]; best = q; }
     }
@@ -3466,7 +3833,7 @@ function scRigFor(project, insts) {
     };
     for (const it of insts) {
       if (!it.geo) continue;
-      for (const p of it.geo.P) take(scInstPoint(it, p));
+      for (const p of (it.geo.framePts || it.geo.P)) take(scInstPoint(it, p));
     }
     if (state.base === "matrix") {          // 基岩丘也是遮挡体
       const r = SC_MOUND.R * 1.12;
@@ -3500,8 +3867,8 @@ function scRigUniforms(rig) {
   const ref = 1.30;      // 权重基准 = 灯组主灯强度的中位（各灯组 1.06–1.90）。旧版按 LIGHTS[0].inten 归一：
   //                      换灯组只换色温、台面亮度纹丝不动；现在灯组之间有明暗差，与晶体的观感一致
   const W = [], Ws = [];
-  for (let i = 0; i < 3; i++) {
-    const L = LIGHTS[i];
+  for (let i = 0; i < MUSE_LAMPS.length; i++) {
+    const L = LIGHTS[MUSE_LAMPS[i]];
     W.push(L.col[0] * L.inten / ref, L.col[1] * L.inten / ref, L.col[2] * L.inten / ref);
     Ws.push(L.inten * L.spec / ref);
   }
@@ -3624,7 +3991,7 @@ function scCommonUniforms(project, opts, zn, zf, lit) {
   gl.uniform3fv(scUni.uLigInt, lit.int);
   gl.uniform1f(scUni.uAmbK, B.amb);
   gl.uniform3fv(scUni.uAmbT, B.ambT);
-  gl.uniform1f(scUni.uExpo, EXPO);
+  gl.uniform1f(scUni.uExpo, EXPO * envK());
   gl.uniform1f(scUni.uKeyExpo, KEY_EXPO);
   gl.uniform1f(scUni.uFillGain, FILL_GAIN);
 }
@@ -3664,7 +4031,7 @@ function scPrePass(rig, project, opts, insts, zn, zf, lit, M) {
       // 主晶体 uRot=Ry（不随 groupYaw 公转、uShift=0），附加晶体 uRot=RyG·Ry、uShift=RyG·shift。
       // 旧版对主晶体也乘了 RyG：groupYaw≠0 时影子与本体错位（矿物页 groupYaw 恒为 0 才没暴露）
       const xf = glInstXform(it, R);
-      gl.uniformMatrix3fv(scShUni.uRot, false, colMajorM(it.main ? xf.Ry : mm3(xf.RyG, xf.Ry)));
+      gl.uniformMatrix3fv(scShUni.uRot, false, colMajorM(it.main ? xf.Ry : mm3(xf.RyGG, xf.Ry)));
       const ms = it.main ? [0, 0, 0] : mv(xf.RyG, xf.shift);
       gl.uniform3fv(scShUni.uShift, new Float32Array([ms[0], ms[1], ms[2] - rig.s]));   // 模型系 → 台面系：z 减 s
       gl.uniform1f(scShUni.uScale, it.scale == null ? 1 : it.scale);
@@ -3684,7 +4051,7 @@ function scPrePass(rig, project, opts, insts, zn, zf, lit, M) {
     let lo = 1e9, hi = -1e9;
     for (const it of insts) {
       if (!it.geo) continue;
-      for (const p of it.geo.P) {
+      for (const p of (it.geo.framePts || it.geo.P)) {
         const w = mv(RS, scInstPoint(it, p));
         const z = GL_DIST - (w[2] + c[2]);
         if (z < lo) lo = z; if (z > hi) hi = z;
@@ -3717,9 +4084,12 @@ function scPrePass(rig, project, opts, insts, zn, zf, lit, M) {
       if (!d.data.length) continue;
       if (scUpKey2 !== d.bk) { gl.bufferData(gl.ARRAY_BUFFER, d.data, gl.DYNAMIC_DRAW); scUpKey2 = d.bk; }
       const xf = glInstXform(it, R);
-      // 镜像：w' = R·S·(实例变换)(p) + R·(0,0,2s)；S 与绕 z 的 RyG 可交换，所以 uRot = Rt·S
-      gl.uniformMatrix3fv(glUni.uRot, false, colMajorM(mm3(xf.Rt, S)));
-      const ms = mv(mm3(mm3(R, xf.RyG), S), xf.shift);
+      /* 镜像 w' = R·S·(实例变换)(p) + R·(0,0,2s)，S = diag(1,1,−1)。
+         S 只和绕 z 的旋转可交换，和绕 y 的自转/整组旋转都不可交换：必须先把 S 乘在**模型系**上
+         （uRot = R·S·RyG·Ry），旧版写成 Rt·S = R·RyG·Ry·S，附加晶体的倒影与本体差一个自转角。
+         主晶体没有 RyG/位移，uShift 直接用 R·(0,0,2s)。 */
+      gl.uniformMatrix3fv(glUni.uRot, false, colMajorM(it.main ? mm3(mm3(R, S), xf.Ry) : mm3(mm3(mm3(R, S), xf.RyGG), xf.Ry)));
+      const ms = it.main ? null : mv(mm3(mm3(R, S), xf.RyG), xf.shift);
       gl.uniform3fv(glUni.uShift, new Float32Array(it.main ? c : [ms[0] + c[0], ms[1] + c[1], ms[2] + c[2]]));
       gl.uniform1f(glUni.uScale, it.scale == null ? 1 : it.scale);
       glInstMaterial(it, M);
@@ -3736,8 +4106,9 @@ function scDrawLamps(rig, project) {
   gl.uniform1f(scUni.uHasTex, 0); gl.uniform1f(scUni.uMat, 4);
   gl.uniform1f(scUni.uReflK, 0); gl.uniform1f(scUni.uShadowK, 0); gl.uniform1f(scUni.uAlpha, 1);
   const on = [];
-  for (let i = 0; i < 3; i++) {
-    if (state.lampOn[i] === false || LIGHTS[i].inten <= 0.0005) continue;   // 关掉的灯不画（强度也已置零）
+  for (let i = 0; i < MUSE_LAMPS.length; i++) {
+    const li = MUSE_LAMPS[i];
+    if (state.lampOn[i] === false || LIGHTS[li].inten <= 0.0005) continue;   // 关掉的灯不画（强度也已置零）
     const d = rig.Lw[i];
     const z2 = [-d[0], -d[1], -d[2]];                    // 灯口朝向（指向标本）
     const up = Math.abs(z2[2]) > 0.93 ? [1, 0, 0] : [0, 0, 1];
@@ -3760,12 +4131,12 @@ function scDrawLamps(rig, project) {
     gl.uniform1f(scUni.uEmit, 0.55);
     for (const i of on) {
       gl.uniform3fv(scUni.uShift, new Float32Array(rig.lampPv[i]));
-      const L = LIGHTS[i], m = Math.max(L.col[0], L.col[1], L.col[2]) || 1;
+      const L = LIGHTS[MUSE_LAMPS[i]], m = Math.max(L.col[0], L.col[1], L.col[2]) || 1;
       gl.uniform3fv(scUni.uColor, new Float32Array([L.col[0] / m, L.col[1] / m, L.col[2] / m]));
       scDrawClipped(scGlowBuf, GS, rig.lampPv[i], SC_NEAR);
     }
     if (gl.depthMask) gl.depthMask(true);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);   // 预乘 over（见 glInit）
     gl.uniform1f(scUni.uEmit, 0);
   }
 }
@@ -3891,14 +4262,14 @@ function scBoundsPts(project, insts, rig) {
    GL 路径：通透度在片元着色器里**逐像素**给出（高光/掠射不随透射淡掉），
    所以整层合成时不再乘 alpha——再乘一次就等于把刚做对的逐像素 alpha 又洗一遍。
    2D 兜底路径是整面不透明画的，仍然整层乘 alpha。 */
-function paintFaces(g, opts, project, M) {
+function paintFaces(g, opts, project, M, listIn) {
   const { vw, vh } = opts;
   if (!GEO) return;
   const dpr = opts.dpr || 1;
-  // 一屏多晶体：主晶体 + 附加晶体，已按远→近排好序
-  const list = sceneList(state.bg);
+  // 一屏多晶体：主晶体 + 附加晶体，已按远→近排好序（paint 传进来时复用同一份）
+  const list = listIn || sceneList(state.bg);
   const projOf = (it) => (it.main ? project : (p) => project(instXform(it, p)));
-  const bcOf = (it) => (it.main ? bodyColor() : bodyColorOf(extraMineral(it.e)));
+  const bcOf = (it) => (it.main ? bodyColor() : bodyColorOf(extraMineral(it.e), it.uni));
   let layer = null;
   if (glRender(project, M, opts, list)) {
     layer = document.createElement("canvas");
@@ -3969,22 +4340,28 @@ function paintOverlay(g, opts, project, M, inst) {
      旧版漏 RyG——锁定整组时附加晶体的光照/棱线朝向差一个整组角。 */
   const RN = (v) => {
     let q = (inst && inst.yaw) ? rotYv(v, inst.yaw) : v;
-    if (inst && !inst.main && state.groupYaw) q = rotYv(q, state.groupYaw);
+    if (inst && !inst.main) {
+      if (inst.groupRot) q = mv(inst.groupRot, q);        // 晶簇整组摆放：法线与点同一位置补这一转
+      if (state.groupYaw) q = rotYv(q, state.groupYaw);
+    }
     return mv(R0, q);
   };
   const R = R0;
   const eye = [0, 0, DIST];
   for (const f of G.faces) {
     if (ts !== "both" && f.indiv !== (ts === "A" ? 0 : 1)) continue;
-    const wn = RN(f.n), cw = mv(R0, f.c);
+    /* 背面判定与描点必须用**同一个实例变换**：点过 instXform，法线过 RN（自转 + 整组 + 相机）。
+       旧版 cw 用 mv(R0, f.c)（没过实例变换），附加晶体自转/公转后会把正面判成背面，
+       棱线与晶纹整片消失。 */
+    const wn = RN(f.n), cw = mv(R0, inst ? scInstPoint(inst, f.c) : f.c);
     if (dot(wn, sub(eye, cw)) <= 0) continue;      // 只描正面（2D 版同样只描正面）
-    const pts = f.pts.map(project);
+    const pts = f.pts.map(P);
     const L = f.loop;
     // 这里过去有一条"逐棱补缝"的同色描边，用来盖住相邻面之间透出背景的亚像素裂缝。
     // 但它把"关掉棱线也看得见一圈醒目轮廓"这毛病带进来了（见 GL_VS 的外扩注释）：
     // 描边颜色取的是棱中点的一次着色，而 GL 是逐像素着色，掠射处菲涅耳变化极快，
     // 两者对不上，于是每条棱都成了一道假线。裂缝现在由顶点着色器外扩约 1px 消掉。
-    if (state.striations) drawStriations(g, { f, wn, cw }, pts, R, project);
+    if (state.striations) drawStriations(g, { f, wn, cw }, pts, R, project, inst);
     if (!state.edges) continue;
     g.beginPath();
     let any = false;
@@ -4013,7 +4390,10 @@ function paintFaces2D(g, opts, project, M, inst) {
      旧版漏 RyG——锁定整组时附加晶体的光照/棱线朝向差一个整组角。 */
   const RN = (v) => {
     let q = (inst && inst.yaw) ? rotYv(v, inst.yaw) : v;
-    if (inst && !inst.main && state.groupYaw) q = rotYv(q, state.groupYaw);
+    if (inst && !inst.main) {
+      if (inst.groupRot) q = mv(inst.groupRot, q);        // 晶簇整组摆放：法线与点同一位置补这一转
+      if (state.groupYaw) q = rotYv(q, state.groupYaw);
+    }
     return mv(R0, q);
   };
   const R = R0;
@@ -4024,11 +4404,13 @@ function paintFaces2D(g, opts, project, M, inst) {
   // 再按面，否则一个个体的远侧面会画到另一个体的近侧面之上，接缝处打出空洞。
   // （GL 路径有深度缓冲，不需要这个特例。）
   const splitOn = (state.twinSplit || 0) > 0.001;
+  // 面心一律过实例变换（附加晶体自转/缩放/位移/整组旋转），否则背面判定与远近排序都是错的
+  const cwOf = (f) => mv(R, inst ? scInstPoint(inst, f.c) : f.c);
   let indOrder = null;
   if (splitOn) {
     const cz = {};
     for (const f of G.faces) {
-      const cw = mv(R, f.c);
+      const cw = cwOf(f);
       (cz[f.indiv] ||= []).push(cw[2]);
     }
     indOrder = Object.keys(cz).sort((a, b) => avg(cz[a]) - avg(cz[b])).map(Number); // 远→近
@@ -4037,19 +4419,25 @@ function paintFaces2D(g, opts, project, M, inst) {
   for (const f of G.faces) {
     if (ts !== "both" && f.indiv !== (ts === "A" ? 0 : 1)) continue;
     const wn = RN(f.n);
-    const cw = mv(R, f.c);
+    const cw = cwOf(f);
     const front = dot(wn, sub(eye, cw)) > 0;
     if (!front && !twoSided) continue;
     list.push({ f, wn, cw, depth: DIST - cw[2], front, rank: splitOn ? indOrder.indexOf(f.indiv) : 0 });
   }
-  list.sort((a, b) => (b.rank - a.rank) || (b.depth - a.depth));
+  // rank 升序 = 个体由远到近（indOrder[0] 是最远的个体）；同个体内部按 depth 降序（远→近）
+  // 旧版 rank 写反了（b.rank - a.rank），拆解双晶时近的个体先画、远的盖在上面
+  list.sort((a, b) => (a.rank - b.rank) || (b.depth - a.depth));
 
   for (const it of list) {
     const pts = it.f.pts.map(P);
     g.beginPath();
     pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
     g.closePath();
-    let col = inst && !inst.main ? faceColorOf(it.f, "mineral", (extraMineral(inst.e).colors.find(c => c.zh !== "无色") || extraMineral(inst.e).colors[0] || {}).hex) : faceColor(it.f);
+    // 附加晶体的配色与 GL 逐字同源（sceneList 给的 cm/uni = 该外形的典型颜色）：
+    // 旧版自己挑"第一个非无色"，钻石/白钨矿/方解石/鱼眼石等 4 种矿物与 GL 画出来是两个颜色
+    let col = inst && !inst.main
+      ? faceColorOf(it.f, inst.cm || "mineral", inst.uni === undefined ? extraColor(inst.e) : inst.uni)
+      : faceColor(it.f);
     let alpha = 1;
     if (!it.front) { col = [col[0] * 0.5, col[1] * 0.5, col[2] * 0.5]; alpha = 0.92; }
     g.fillStyle = rgbStr(shadeFace(col, it.wn, it.cw, eye, M), alpha);
@@ -4057,7 +4445,7 @@ function paintFaces2D(g, opts, project, M, inst) {
     g.strokeStyle = g.fillStyle;
     g.lineWidth = 1;
     g.stroke();                         // 同色描边补缝（并集在 T 型接点处有亚像素裂缝）
-    if (state.striations && it.front) drawStriations(g, it, pts, R, project);
+    if (state.striations && it.front) drawStriations(g, it, pts, R, project, inst);
     if (!state.edges) continue;
     const L = it.f.loop;
     g.beginPath();
@@ -4355,15 +4743,15 @@ function paint(g, opts) {
     project = makeProject(opts);
   }
   // 本体色层：主晶体 + 每个附加晶体各罩一层（都是半透明，先全部铺完再画晶面）
+  // 实例列表只算一次并传给 paintFaces：附加晶体的染色层必须用**带落桌补偿**的实例，
+  // 旧版直接拿 state.extras 的原始记录投影，产地组合里染色层与晶体错开一截
+  const list = sceneList(state.bg);
   if (M.alpha < 0.995) paintTint(g, project, M);
-  for (const e of state.extras) {
-    const ge = geoForExtra(e);
-    if (!ge) continue;
-    const Me = extraMat(e, state.bg);
-    if (Me.alpha > 0.995) continue;
-    paintTint(g, (p) => project(instXform(e, p)), Me, ge, "both", bodyColorOf(extraMineral(e)));
+  for (const it of list) {
+    if (it.main || !it.geo || !it.M || it.M.alpha > 0.995) continue;
+    paintTint(g, (p) => project(instXform(it, p)), it.M, it.geo, "both", bodyColorOf(extraMineral(it.e), it.uni));
   }
-  paintFaces(g, opts, project, M);
+  paintFaces(g, opts, project, M, list);
   lastProj = project;                     // 拖动用：把屏幕位移换算成世界位移
   paintInclusions(g, opts, project, M);   // 在晶体之上：半透明才看得见，越透明越清晰
   if (state.axes) drawAxes(g, project.R, project, opts.scale);
@@ -4415,8 +4803,12 @@ function drawAxes(g, R, project, scale) {
     g.closePath();
     g.fillStyle = a.col === "#67e8b0" ? "rgba(103,232,176,.95)" : "rgba(255,180,84,.95)";
     g.fill();
-    // 标签
+    // 标签：贴在箭头外侧 10px；轴尖压到画布边缘时把标签收回画内。
+    // 轴长是外接半径的 1.42 倍、比晶体本体长，横版导出又把晶体放在左侧 46%，
+    // 轴尖很容易压到左/上边缘——不收回的话导出的图会把标签切掉（实测 a₂ 越界 19px）。
     const lp = [s1[0] + 10 * Math.cos(ang), s1[1] + 10 * Math.sin(ang)];
+    lp[0] = clamp(lp[0], 6, project.vw - 24);
+    lp[1] = clamp(lp[1], 10, project.vh - 10);
     g.font = `600 ${Math.round(11.5 * Math.max(1, scale * 0.9))}px "Noto Sans SC",system-ui,sans-serif`;
     g.textAlign = "left"; g.textBaseline = "middle";
     g.fillStyle = "rgba(255,196,120,.96)";
@@ -4447,6 +4839,7 @@ function stageShiftX() {
   return w / 2;
 }
 function draw() {
+  if (groupKey() !== GROUP_KEY) rebuildGeometry();   // 附加晶体/摆放开关变了：整组摆放要重解
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   const opts = { cx: W / 2 + stageShiftX(), cy: H / 2, scale: state.zoom, vw: W, vh: H, pan: state.pan, dpr: DPR };
@@ -4473,18 +4866,22 @@ function stepLightOrbit() {
   return az;
 }
 function loop() {
+  let drew = false;
   // 标本页转台：比自动旋转慢一半（约 30 秒/圈），展柜的"呼吸感"；用户一拖就停
   const turn = state.turntable && state.museum;
   if (state.spin || turn) {
     state.quat = qNorm(qMul(qAxis(0, 1, 0, turn && !state.spin ? 0.0035 : 0.0075), state.quat));
     draw();
+    drew = true;
   }
   // 光源移动：晶体不动、光绕着它转。比自动旋转更能看清"面与面之间的明暗差"，
   // 因为转的是高光而不是物体的轮廓。默认跟主光滑杆同一个方位角，转起来不会跳。
   if (state.lightMove) {
     setLight(stepLightOrbit(), state.lightEl ?? 34);
     renderLight();
-    if (!state.spin) draw();
+    // 转台 + 光源移动同时开时只画一次：旧版判据是 !state.spin，转台（turn）那条路
+    // 已经在上面画过了，这里又画一遍 —— 每帧两次全量渲染
+    if (!drew) draw();
   }
   requestAnimationFrame(loop);
 }
@@ -4605,10 +5002,10 @@ function selectMineral(id) {
   state.habitId = m.habits[0].id;
   state.mask = (1 << m.habits[0].forms.length) - 1;
   applyHabitView(m.habits[0]);
-  // 默认染色 = 该矿物最具代表性的颜色（数据里的 defColor：萤石绿、黄铁矿金、水晶紫……），
-  // 没有就退回第一个颜色。默认模式是单色；「按单形配色」在色块列表最后一项，要点才切。
-  state.colorMode = "mineral";
-  state.uniform = m.defColor || (m.colors && m.colors.length ? m.colors[0].hex : null);
+  // 默认染色 = 该外形对应的典型颜色（变种习性带 color：祖母绿型=祖母绿绿……），
+  // 没有就退回矿物最具代表性的颜色（数据里的 defColor：萤石绿、黄铁矿金、水晶紫……）。
+  // 默认模式是单色；「按单形配色」在色块列表最后一项，要点才切。
+  applyHabitColor(m.habits[0], m);
   // 换矿物 = 换回这块矿物自己的默认光泽/通透度（数据里的 luster/transp）。
   // 旧版只在首次加载生效：用户一旦动过滑杆，之后换矿物一直沿用上一块的设置——
   // "萤石调到全透明，切到黄铁矿还显示透明度 100%"就是这条漏掉的后果。
@@ -4628,6 +5025,7 @@ function renderHabits() {
     b.onclick = () => {
       state.habitId = h.id;
       state.mask = (1 << h.forms.length) - 1;
+      applyHabitColor(h, m);        // 换外形 = 换成该变种的典型颜色（祖母绿型→祖母绿绿）
       applyHabitView(h);
       renderHabits(); rebuildGeometry(); draw(); syncPanels();
     };
@@ -5094,8 +5492,10 @@ function resetStudio() {
   state.bg = "void"; state.onTable = false; state.base = "none"; state.restPose = true;
   state.axes = true; state.edges = true; state.striations = true; state.turntable = false;
   state.locAmbK = null; state.matrixCol = null; state.locTransp = null; state.locRig = null; state.backboard = false;
-  state.extras = []; state.extraSel = -1; state.groupYaw = 0; state.twinSplit = 0; state.twinShow = "both";
-  state.twinStep = null; TWIN_DEMO_SAVE = null;   // 双晶演示状态一并复位（alpha 覆盖会泄漏）
+  state.extras = []; state.extraSel = -1; state.groupYaw = 0;
+  if (GEN) genDemoStop();
+  state.twinStep = null; applyTwinStep();   // 退出演示：还原进演示前存的 alpha/transp/twinTint/twinShow（直接清档会把覆盖值留下）
+  state.twinSplit = 0; state.twinShow = "both";
   selectMineral(state.mineralId);   // 第一外形 + 默认颜色/光泽/通透 + zoom=1 + 视角复位
   applySceneLights("void");
   rebuildGeometry();
@@ -5105,6 +5505,12 @@ function resetStudio() {
 function enterMineralPage(mineralId, locId) {
   const m = DATA.minerals.find(x => x.id === mineralId);
   if (!m) { location.hash = "#/studio"; return; }
+  /* 展台是标本照：进页一律退出演示并复位双晶状态。
+     造型台里拖过拆解滑杆、点过"只看 A/B"、跑过双晶演示或生成演示，状态都留在 state 里，
+     旧版只在 resetStudio()（离开矿物页）复位，进展台时原样带过来——展台上的双晶就是拆开的或单体的。 */
+  if (GEN) genDemoStop();
+  state.twinStep = null; applyTwinStep();   // 退出演示：还原进演示前的 alpha/transp/twinTint/twinShow
+  state.twinShow = "both"; state.twinSplit = 0;
   state.museum = { mineralId: m.id, locId: locId || null };
   document.body.classList.add("museum-mode");
   document.body.classList.remove("browse-mode");
@@ -5117,6 +5523,8 @@ function enterMineralPage(mineralId, locId) {
     const h = m.habits.find(x => x.id === loc.habitId) || m.habits[0];
     state.habitId = h.id;
     state.mask = defMask(h);
+    applyHabitColor(h, m);            // 产地带的外形若属变种（祖母绿型等），默认染该变种的典型色；
+                                      // 下面 loc.setup.color 仍可覆盖（产地实拍色优先）
     state.extras = [];
     for (const it of (loc.setup.extras || [])) {
       const e = mkExtra(it.mineralId);
@@ -5139,6 +5547,8 @@ function enterMineralPage(mineralId, locId) {
     state.base = "none";
     state.bg = "black";
   }
+  // 标本页不带造型台的整组旋转/拖动模式：groupYaw≠0 时附加晶体绕主晶体公转，晶簇就不是一块刚体了
+  state.groupYaw = 0; state.groupLock = false; state.moveMode = false;
   state.onTable = true;
   state.bgPicked = true;
   // 产地可覆盖：灯组（展示灯）+ 环境压暗 + 基岩颜色 + 自然摆放开关（无产地 = 全用默认）
@@ -5167,7 +5577,7 @@ function enterMineralPage(mineralId, locId) {
   // 基准机位取造型台那个 9° 俯视（灯组 SCENE_RIGS 是按它定义的"左上前方"），而不是矿物页的 23°：
   // 否则主灯在世界系里被抬到 51° 高度，俯视时晶体顶面直接打爆。这样主灯离台面约 37°，是展柜射灯的常规角度。
   const hv = (habit().view && habit().view.yaw) || 0;
-  MW = { r0: qToMat(qNorm(qMul(Q_VIEW, qAxis(0, 0, 1, hv * Math.PI / 180)))), dirs: LIGHTS.map(l => l.dir.slice()), user: [false, false, false] };
+  MW = { r0: qToMat(qNorm(qMul(Q_VIEW, qAxis(0, 0, 1, hv * Math.PI / 180)))), dirs: LIGHTS.map(l => l.dir.slice()), user: LIGHTS.map(() => false) };
   museRigReset();
   rebuildGeometry();
   syncPanels(); renderExtras(); renderMuseum(); draw();
@@ -5212,10 +5622,11 @@ function renderMuseum() {
 /* 矿物页灯位滑杆当前值的来源：直接读世界系灯位 MW.dirs（滑杆读数 = 灯在展台周围的角度）。 */
 function renderMuseLamps() {
   const sel = state.museLampSel || 0;
+  const di = MUSE_LAMPS[sel];                 // 射灯序号 → LIGHTS 下标（后侧灯是第六盏）
   const tabs = document.getElementById("msLamp");
   if (tabs) {
     tabs.innerHTML = "";
-    ["主灯", "轮廓灯", "补灯"].forEach((name, i) => {
+    MUSE_LAMP_NAMES.forEach((name, i) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "btn" + (sel === i ? " on" : "");
@@ -5224,7 +5635,7 @@ function renderMuseLamps() {
       tabs.appendChild(b);
     });
   }
-  const ang = museDirAngles(MW.dirs[sel]);
+  const ang = museDirAngles(MW.dirs[di]);
   const bind = (id, val, fmt, apply) => {
     const el = document.getElementById(id), lab = document.getElementById(id + "Val");
     if (!el) return;
@@ -5232,9 +5643,11 @@ function renderMuseLamps() {
     if (lab) lab.textContent = fmt(val);
     el.oninput = () => { const v = Number(el.value); if (lab) lab.textContent = fmt(v); apply(v); };
   };
-  bind("msAz", ang.az, v => v + "°", v => museSetLamp(sel, v, museDirAngles(MW.dirs[sel]).el));
-  bind("msEl", ang.el, v => v + "°", v => museSetLamp(sel, museDirAngles(MW.dirs[sel]).az, v));
+  bind("msAz", ang.az, v => v + "°", v => museSetLamp(sel, v, museDirAngles(MW.dirs[di]).el));
+  bind("msEl", ang.el, v => v + "°", v => museSetLamp(sel, museDirAngles(MW.dirs[di]).az, v));
   bind("msDist", Math.round(state.lampDistCM || 70), v => v + " cm", v => { state.lampDistCM = v; draw(); });
+  // 环境亮度：全局曝光增益（场景 + 晶体两条 GL 通道的 uExpo 与 2D 兜底都乘它），默认 100%
+  bind("msAmb", Math.round((state.envGain == null ? 1 : state.envGain) * 100), v => v + "%", v => { state.envGain = v / 100; draw(); });
   const sh = document.getElementById("msShadow"), rf = document.getElementById("msRefl");
   if (sh) { sh.checked = state.museShadow !== false; sh.onchange = () => { state.museShadow = sh.checked; draw(); }; }
   if (rf) { rf.checked = state.museRefl !== false; rf.onchange = () => { state.museRefl = rf.checked; draw(); }; }
@@ -5315,15 +5728,16 @@ function renderMuseumRig() {
     rest.disabled = !(state.bg === "wood" || state.bg === "white" || state.bg === "glass" || state.bg === "paper");   // 有台才谈自然摆放；全黑悬浮恒直立
     rest.onchange = () => { state.restPose = rest.checked; rebuildGeometry(); draw(); };
   }
-  // 三盏灯独立开关（用户："多个光源分别调整"）：关=强度置零+灯模不画，开=恢复存档强度
-  for (let i = 0; i < 3; i++) {
+  // 四盏射灯独立开关（用户："多个光源分别调整"）：关=强度置零+灯模不画，开=恢复存档强度
+  for (let i = 0; i < MUSE_LAMPS.length; i++) {
     const el = document.getElementById("mrLamp" + i);
     if (!el) continue;
+    const li = MUSE_LAMPS[i];
     el.checked = state.lampOn[i];
     el.onchange = () => {
       state.lampOn[i] = el.checked;
-      if (!el.checked) { state.lampKeep[i] = LIGHTS[i].inten; LIGHTS[i].inten = 0; }
-      else if (LIGHTS[i].inten === 0) LIGHTS[i].inten = state.lampKeep[i] || 0.3;
+      if (!el.checked) { state.lampKeep[i] = LIGHTS[li].inten; LIGHTS[li].inten = 0; }
+      else if (LIGHTS[li].inten === 0) LIGHTS[li].inten = state.lampKeep[i] || 0.3;
       LIGHT_SUM = LIGHTS.reduce((a, L) => a + L.inten, 0);
       LIGHT_SPEC_SUM = LIGHTS.reduce((a, L) => a + L.inten * L.spec, 0);
       draw();
@@ -5358,6 +5772,7 @@ function renderMuseumRig() {
         b.onclick = () => {
           state.habitId = h.id;
           state.mask = (1 << h.forms.length) - 1;
+          applyHabitColor(h, m);      // 展台上换外形同样换成该变种的典型颜色
           state.twinStep = null;
           applyTwinStep();          // 退出演示状态：恢复进演示前的 alpha/twinTint
           rebuildGeometry(); syncPanels(); renderMuseumRig(); draw();
@@ -5372,8 +5787,11 @@ function renderMuseumRig() {
     const hasTw = !!(habit().twin);
     demoBox.style.display = hasTw ? "" : "none";
     if (hasTw) {
-      if (state.twinStep == null) { state.twinStep = 0; applyTwinStep(); }   // 进双晶习性默认第 1 步（单体 A），状态与画面同步
-      // 字幕/按钮名从习性数据读取（每条双晶律自己的演示文案），无 demo 字段时退化为通用文案
+      /* 展台是**标本照**：默认不进演示。演示前三步画的都不是标本本体
+         （第 1/2 步只画单体 A/B，第 3 步是半透明穿插视图），旧版在这里无条件
+         `state.twinStep = 0; applyTwinStep()`，于是展台上任何双晶都只剩一个个体、
+         还被强制成不透明——萤石/黄铁矿/石英的双晶在展台上全是错的。
+         现在四步按钮只在用户点了之后才生效；没进演示时按钮都不高亮，字幕显示最终形态。 */
       const DEMO = habit().twin.demo || {
         names: ["单体 A", "单体 B", "穿插视图", "双晶"],
         steps: ["单体 A", "单体 B", "两晶体穿插结合", "双晶最终形态"],
@@ -5388,7 +5806,7 @@ function renderMuseumRig() {
         b.onclick = () => { state.twinStep = i; applyTwinStep(); renderMuseumRig(); };
         btnBox.appendChild(b);
       }
-      document.getElementById("twinCaption").textContent = DEMO.steps[state.twinStep];
+      document.getElementById("twinCaption").textContent = DEMO.steps[state.twinStep == null ? 3 : state.twinStep];
     }
   }
   const back = document.getElementById("mrBack");
@@ -5446,6 +5864,7 @@ function renderBrowse() {
         selectMineral(m.id);
         state.habitId = h.id;
         state.mask = defMask(h);
+        applyHabitColor(h, m);      // 卡片墙点的是"晶体"：直接带该外形的典型颜色进来
         rebuildGeometry(); syncPanels(); draw();
         location.hash = "#/studio";
       };
@@ -5460,28 +5879,29 @@ function renderBrowse() {
    绘制【之后】才还原——2D 画家读全局 state，先还原会把所有卡片染成同一种颜色。 */
 function renderThumb(m, h) {
   const sv = { mi: state.mineralId, hi: state.habitId, mk: state.mask, bg: state.bg, uni: state.uniform, cm: state.colorMode, q: state.quat.slice() };
-  state.mineralId = m.id; state.habitId = h.id; state.mask = defMask(h);
-  state.bg = "void";
-  state.uniform = m.defColor || (m.colors && m.colors[0] ? m.colors[0].hex : null);
-  state.colorMode = "mineral";
-  state.quat = Q_VIEW.slice();
   const keep = GEO, ks = keep ? keep.stamp : 0;
-  rebuildGeometry();
-  const geo = GEO;
   const cnv = document.createElement("canvas");
   cnv.width = 240; cnv.height = 180;
-  const g = cnv.getContext("2d");
-  const grd = g.createRadialGradient(120, 82, 0, 120, 82, 210);
-  grd.addColorStop(0, "#fbfaf7"); grd.addColorStop(1, "#e8e4dc");
-  g.fillStyle = grd; g.fillRect(0, 0, 240, 180);
-  const opts = { cx: 120, cy: 96, scale: 0.56, vw: 240, vh: 180, pan: [0, 0], dpr: 1 };
-  const project = makeProject(opts);
-  const L = LUSTERS[m.luster] || LUSTERS.glass;
-  const M = { ...L, alpha: 1, ambK: 1.05, ambT: [1, 1, 1], envI: (L.envI || 0) * 0.4 };
-  const inst = { geo, pos: [0, 0, 0], scale: 1, yaw: 0, main: true };
   const savedLights = LIGHTS.map(l => ({ col: l.col.slice(), dir: l.dir.slice(), inten: l.inten, spec: l.spec }));
-  for (const l of LIGHTS) { l.col = [1, 1, 1]; }
+  /* 借全局 state 画一张缩略图：状态切换、几何重建、绘制**全**包在 try 里，
+     任何一步抛异常都要把 state / GEO / 灯色还原（否则卡片墙之后主晶体变成别的矿物）。 */
   try {
+    state.mineralId = m.id; state.habitId = h.id; state.mask = defMask(h);
+    state.bg = "void";
+    applyHabitColor(h, m);           // 缩略图也要带变种色：卡片墙里一眼能分出祖母绿/海蓝/摩根
+    state.quat = Q_VIEW.slice();
+    rebuildGeometry();
+    const geo = GEO;
+    const g = cnv.getContext("2d");
+    const grd = g.createRadialGradient(120, 82, 0, 120, 82, 210);
+    grd.addColorStop(0, "#fbfaf7"); grd.addColorStop(1, "#e8e4dc");
+    g.fillStyle = grd; g.fillRect(0, 0, 240, 180);
+    const opts = { cx: 120, cy: 96, scale: 0.56, vw: 240, vh: 180, pan: [0, 0], dpr: 1 };
+    const project = makeProject(opts);
+    const L = LUSTERS[m.luster] || LUSTERS.glass;
+    const M = { ...L, alpha: 1, ambK: 1.05, ambT: [1, 1, 1], envI: (L.envI || 0) * 0.4 };
+    const inst = { geo, pos: [0, 0, 0], scale: 1, yaw: 0, main: true };
+    for (const l of LIGHTS) { l.col = [1, 1, 1]; }
     paintFaces2D(g, opts, project, M, inst);
     paintOverlay(g, opts, project, M, inst);
   } finally {
@@ -5779,11 +6199,15 @@ function wrapText(g, text, maxW) {
   return out;
 }
 
+/* 导出尺寸：画幅定基准宽（4:3=1400 / 9:16=1080 / 16:9=1920），"尺寸"按钮按 1400 基准等比缩放。
+   旧版完全不读 state.exp.w —— 900/1400/2000 三个按钮点了没反应（滑杆/按钮是死的）。
+   默认档（1400）比例因子恰为 1，所有画幅的像素数与旧版逐位相同。 */
 function exportSize() {
   const a = state.exp.aspect || "4:3";
-  if (a === "9:16") return [1080, 1920];
-  if (a === "16:9") return [1920, 1080];
-  return [1400, 1050];
+  const w0 = a === "9:16" ? 1080 : (a === "16:9" ? 1920 : 1400);
+  const h0 = a === "9:16" ? 1920 : (a === "16:9" ? 1080 : 1050);
+  const k = (state.exp.w || 1400) / 1400;
+  return [Math.round(w0 * k), Math.round(h0 * k)];
 }
 
 /* ── 标本卡（矿物页导出）── 与晶体卡的图鉴版式相对：主角是标本。
@@ -5958,7 +6382,7 @@ function buildExportCanvas() {
     crystCx = w * 0.25; crystCy = h * 0.5;
     crystScale = Math.min(h / 1000, w / 1000) * 1.05;
     textTop = h * 0.10;
-    paint(g, { cx: crystCx, cy: crystCy, scale: state.zoom * crystScale, vw: w, vh: h, pan: [0, 0], noTable: true });
+    paint(g, { cx: crystCx, cy: crystCy, scale: state.zoom * crystScale, vw: w, vh: h, pan: [0, 0], noBg: true, noTable: true, bg: state.exp.bg });
     g.strokeStyle = line; g.lineWidth = 1.4 * u;
     g.beginPath(); g.moveTo(textColX - w * 0.025, h * 0.10); g.lineTo(textColX - w * 0.025, h * 0.90); g.stroke();
     let y = textTop;

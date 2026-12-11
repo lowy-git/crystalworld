@@ -349,7 +349,10 @@ export const MINERALS = [
     cellText: "a = b = c = 11.526 Å（铁铝榴石），α = β = γ = 90°",
     colors: [
       { zh: "深红", en: "Deep red", hex: "#8e2b33" },
+      { zh: "黑红", en: "Dark red", hex: "#6a1420" },          // 铁铝榴石：大晶体常黑红
       { zh: "橙红", en: "Orange",  hex: "#b5651d" },
+      { zh: "橙黄", en: "Orange-yellow", hex: "#e39a22" },     // 锰铝榴石
+      { zh: "翠绿", en: "Demantoid green", hex: "#46a030" },   // 翠榴石（钙铁榴石）
     ],
     about: {
       zh: "一个大家族的统称（铁铝榴石、镁铝榴石、钙铝榴石……），化学式像，晶系却几乎都落在等轴。颗粒小的时候像一捧红砂，大的能长成拳头大的菱形十二面体。",
@@ -375,10 +378,12 @@ export const MINERALS = [
       },
       {   // SMORF Garnet_01（{110}）：铁铝榴石的经典菱形十二面体
         id: "almandine", zh: "铁铝榴石型", en: "Almandine-type",
+        color: "#6a1420",                              // 黑红：变种外形与其它榴石几乎一样，靠颜色区分
         forms: [{ hkl: [1, 1, 0], k: 1, idx: "{110}", zh: "菱形十二面体", en: "Dodecahedron" }],
       },
       {   // SMORF Garnet_02（{211}）：翠榴石（钙铁榴石变种）的招牌四角三八面体
         id: "demantoid", zh: "翠榴石型", en: "Demantoid-type",
+        color: "#46a030",                              // 翠绿
         forms: [
           { hkl: [2, 1, 1], k: 1, idx: "{211}", zh: "四角三八面体", en: "Trapezohedron" },
           { hkl: [1, 1, 0], k: 0.72, idx: "{110}", zh: "菱形十二面体（微截）", en: "Dodecahedron" },
@@ -386,6 +391,7 @@ export const MINERALS = [
       },
       {   // SMORF Garnet_03（{110}+{211}）：锰铝榴石常见的两者聚形
         id: "spessartine", zh: "锰铝榴石型", en: "Spessartine-type",
+        color: "#e39a22",                              // 橙黄
         forms: [
           { hkl: [1, 1, 0], k: 1, idx: "{110}", zh: "菱形十二面体", en: "Dodecahedron" },
           { hkl: [2, 1, 1], k: 1.7, idx: "{211}", zh: "四角三八面体", en: "Trapezohedron" },
@@ -446,9 +452,9 @@ export const MINERALS = [
     cellText: "a = b = 9.215 Å，c = 9.192 Å，γ = 120°",
     colors: [
       { zh: "蓝绿（克什米尔）", en: "Kashmir teal", hex: "#3fc0ba" },
-      { zh: "海蓝", en: "Aquamarine", hex: "#7fb6c9" },
-      { zh: "祖母绿", en: "Emerald",  hex: "#2f8f6a" },
-      { zh: "粉红", en: "Morganite", hex: "#d9a0b4" },
+      { zh: "海蓝", en: "Aquamarine", hex: "#5cb3d6" },
+      { zh: "祖母绿", en: "Emerald",  hex: "#1e9b62" },
+      { zh: "粉红", en: "Morganite", hex: "#e790b3" },
     ],
     intro: {
       zh: "六方柱 {10-10} 加底面 {0001}：柱是开形，必须靠底面才闭合成晶体——「开形必须组合」的活教材。",
@@ -479,6 +485,7 @@ export const MINERALS = [
       {   // SMORF Beryl_098（Hidden & Washington，北卡 Hiddenite 祖母绿实体）实测：
         //     {0001} k=1.17 / {10-10} 0.565 / {11-20} 0.936 / {11-21} 1.94 —— 纵横比 2.4 长柱
         id: "emerald", zh: "祖母绿型", en: "Emerald-type",
+        color: "#1e9b62",                              // 祖母绿的绿
         note: "k 面距语义：k 小 = 面距近 = 面大。{11-21} 二阶锥是祖母绿特征端面（一端平底、一端锥顶）。",
         forms: [
           { hkl: [1, 0, 0], k: 1, idx: "{10-10}", zh: "六方柱 m", en: "Prism" },
@@ -489,6 +496,7 @@ export const MINERALS = [
       },
       {   // SMORF Beryl_023（Ural）：m 柱为主 + 平坦底面——海蓝宝石常见习性
         id: "aquamarine", zh: "海蓝宝石型", en: "Aquamarine-type",
+        color: "#5cb3d6",                              // 海蓝
         forms: [
           { hkl: [1, 0, 0], k: 0.45, idx: "{10-10}", zh: "六方柱 m", en: "Prism" },
           { hkl: [1, 1, 0], k: 0.55, idx: "{11-20}", zh: "六方柱 a（窄条）", en: "Prism" },
@@ -497,6 +505,7 @@ export const MINERALS = [
       },
       {   // SMORF Beryl_MH217（Pingwu, China——摩根石产地）：Tabular {001} 板状
         id: "morganite", zh: "摩根石型（板状）", en: "Morganite-type (tabular)",
+        color: "#e790b3",                              // 摩根石的粉
         note: "c 轴最短：{0001} 底面是绝对主面（k=0.08，面距只有晶宽的 8%），晶体压成六边形薄片；{10-11} 锥面作 45° 边坡收边。比例取自 SMORF Beryl_MH217（中国平武「Tabular {001}」实体：{0001} 面距 0.079 实测）。注意 k 是面距——k 小 = 面距近 = 面大。",
         forms: [
           { hkl: [0, 0, 1], k: 0.08, idx: "{0001}", zh: "底面（主板面）", en: "Pinacoid" },

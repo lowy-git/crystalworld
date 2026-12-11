@@ -605,6 +605,7 @@ for (const m of MINERALS) {
     mg.habits.push({
       id: h.id, zh: h.zh, en: h.en,
       note: h.note ?? null,
+      color: h.color ?? null,     // 变种习性的典型颜色（祖母绿型=祖母绿绿、摩根石型=粉……）：换外形时默认染色跟着换
       twin: h.twin ? {
         angle: h.twin.angle, mode: h.twin.mode,
         axis: h.twin.axis ?? null,     // 贯穿双晶：二次轴方向（卡斯巴 [001] / 尖晶石律 [111]）
