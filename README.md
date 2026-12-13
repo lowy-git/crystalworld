@@ -47,6 +47,8 @@
 
 ## 想改的话
 
+**先读 [docs/交接文档.md](docs/交接文档.md)**：铁律、代码地图、双晶现状、已知问题、协作纪律都在里面。
+
 ```bash
 # 改数据（矿物、外形、单形、k 值、默认光泽/通透度、产地晶习）
 #   src/minerals.data.mjs
@@ -78,7 +80,7 @@ push 到 main 时 GitHub Actions 会自动执行上面三步（生成 + 全部�
 | `index.html` | **成品**（双击即开；Pages 入口；未来 APK/桌面包的打包入口） |
 | `src/` | 源码：几何内核 `kernel.mjs`、矿物数据、界面源码 `crystal_template.html`、生成脚本、断言脚本 |
 | `src/bg/` | 场景背景图源（AI 生图，make-app 内联进成品） |
-| `docs/` | 设计计划、内核与数据规格、验证报告、QA 图存档（`docs/qa/`） |
+| `docs/` | **交接文档**（先读）、设计计划、内核与数据规格、验证报告、QA 图存档（`docs/qa/`） |
 | `tools/legacy/` | 早期原型与一次性探针脚本（留档） |
 | `.github/workflows/` | CI：生成 → 断言门禁 → Pages 部署 |
 
