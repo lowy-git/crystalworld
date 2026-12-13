@@ -656,7 +656,7 @@
             <button class="btn" id="spA">只看 A</button>
             <button class="btn" id="spB">只看 B</button>
           </div>
-          <div class="swarning">接触双晶沿结合面法向分开；贯穿双晶沿双晶轴分开（萤石 [111]）。</div>
+          <div class="swarning" id="splitHint">接触双晶沿结合面法向分开；贯穿双晶沿双晶轴分开（萤石 [111]）。</div>
           <button class="btn" id="genDemoBtn" type="button" style="width:100%;margin-top:4px;display:none">▶ 生成演示：切割 → 拼合</button>
           <div class="swarning" id="genCaption" style="display:none;margin-top:4px;font-size:12px;line-height:1.6;color:var(--ink)"></div>
         </div>
@@ -1414,7 +1414,7 @@ let NO_REST = false;
 let GROUP_KEY = "";
 function rebuildGeometry() {
   const v = variant();
-  if (!v) { GEO = null; if (!NO_REST) GROUP_KEY = groupKey(); return; }
+  if (!v) { GEO = null; if (!NO_REST) { GROUP_KEY = groupKey(); } return; }
   const P = [];
   for (let i = 0; i < v.v.length; i += 3) P.push([v.v[i], v.v[i + 1], v.v[i + 2]]);
   // ── 双晶拆解：个体 B 沿拆解方向平移，两个体各自仍是完整闭合体 ──
@@ -1432,7 +1432,7 @@ function rebuildGeometry() {
   // 生成演示（尖晶石律切割拼合）：阶段显式控制完整体/切半体——GEN.half=false 且只看
   // 单体时用 hid 完整体；GEN.half=true 用并集半体（切剩的一半）。
   const useWhole = hasWhole && (GEN ? (keepIndiv !== null && !GEN.half)
-                                    : (!!off || keepIndiv !== null || state.twinStep === 2));
+                                   : (!!off || keepIndiv !== null || state.twinStep === 2));
   // 相向移动：演示阶段两半各走一半路程（A −off/2、B +off/2），日常拆解仍只移 B
   const offHalf = off ? off.map(x => x * 0.5) : null;
   const offNeg = offHalf ? offHalf.map(x => -x) : null;
@@ -1536,12 +1536,16 @@ function rebuildGeometry() {
   for (const [k, list] of edgeMap) {
     if (list.length === 2 && dot(faces[list[0]].n, faces[list[1]].n) < 0.9962) realEdges.add(k);
   }
+  /* 两个完整个体同时在场（拆解 / 穿插演示）：叠层的晶纹与棱线必须做遮挡——它们是 2D 画在
+     GL 填充之上的，GL 有深度缓冲、叠层没有（见 shadowHullOn） */
+  const twoBodies = !!(useWhole && keepIndiv === null);
   GEO = { P, faces, planes, realEdges, extent: Math.max(...P.map(p => Math.hypot(p[0], p[1], p[2]))),
-          drawPts, framePts, authoredPts,
+          drawPts, framePts, authoredPts, twoBodies,
           restRot: rot,                   // 模型系 → 显示系的合成旋转（坐标轴/晶纹要跟着转）
+          restRelaxed: lastRestRelaxed,    // 姿态是否来自"退一步"的宽松判据（只给 app-check 读）
           groupRot,                       // 整组摆放旋转（附加晶体在实例变换里补这一转，主晶体已烤进顶点）
           stamp: (GEO ? GEO.stamp + 1 : 1) };   // WebGL 层靠这个戳判断要不要重传顶点缓冲
-  if (!NO_REST) GROUP_KEY = groupKey();
+  if (!NO_REST) { GROUP_KEY = groupKey(); }
   buildInclusions();
 }
 
@@ -1553,7 +1557,9 @@ const MAX_CRYSTALS = 6;
 const GEO_CACHE = new Map();
 let GEO_STAMP = 1000;
 
-function defMask(h) { return (1 << h.forms.length) - 1; }
+/* 默认掩码：off 单形（石英的 s {11-21} / x {51-61} 这类罕见晶面）默认不勾——
+   变体里另有"勾上它"的一档，用户在单形列表里点一下就能看到。 */
+function defMask(h) { let m = 0; h.forms.forEach((f, i) => { if (!f.off) m |= 1 << i; }); return m; }
 function mkExtra(mineralId) {
   const m = DATA.minerals.find(x => x.id === (mineralId || state.mineralId)) || DATA.minerals[0];
   const h = m.habits[0];
@@ -2160,18 +2166,36 @@ function drawStriations(g, it, pts, R, project, inst) {
   g.clip();
   const step = spec.step;
   g.lineWidth = 1;
+  const H = it.H || null;          // 遮挡影子（凸包）：被对面那个体挡住的线段不画
   for (let t = -rad; t <= rad; t += step) {
     const ox = cx - dy * t, oy = cy + dx * t;      // 沿法线方向平移
-    g.strokeStyle = `rgba(255,255,255,${spec.light})`;
-    g.beginPath();
-    g.moveTo(ox - dx * rad, oy - dy * rad);
-    g.lineTo(ox + dx * rad, oy + dy * rad);
-    g.stroke();
-    g.strokeStyle = `rgba(0,0,0,${spec.dark})`;
-    g.beginPath();
-    g.moveTo(ox - dx * rad + dx, oy - dy * rad + dy);
-    g.lineTo(ox + dx * rad + dx, oy + dy * rad + dy);
-    g.stroke();
+    const ax = ox - dx * rad, ay = oy - dy * rad, bx = ox + dx * rad, by = oy + dy * rad;
+    const iv = H ? clipSegToConvex([ax, ay], [bx, by], H) : null;
+    if (!iv) {
+      g.strokeStyle = `rgba(255,255,255,${spec.light})`;
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.lineTo(bx, by);
+      g.stroke();
+      g.strokeStyle = `rgba(0,0,0,${spec.dark})`;
+      g.beginPath();
+      g.moveTo(ax + dx, ay + dy);
+      g.lineTo(bx + dx, by + dy);
+      g.stroke();
+      continue;
+    }
+    // 亮线与暗线只差 1px，可见性按同一条算
+    for (let pass = 0; pass < 2; pass++) {
+      const sx = pass ? dx : 0, sy = pass ? dy : 0;
+      g.strokeStyle = pass ? `rgba(0,0,0,${spec.dark})` : `rgba(255,255,255,${spec.light})`;
+      g.beginPath();
+      if (iv[0] > 1e-4) { g.moveTo(ax + sx, ay + sy); g.lineTo(ax + (bx - ax) * iv[0] + sx, ay + (by - ay) * iv[0] + sy); }
+      if (iv[1] < 1 - 1e-4) {
+        const x = ax + (bx - ax) * iv[1], y = ay + (by - ay) * iv[1];
+        g.moveTo(x + sx, y + sy); g.lineTo(bx + sx, by + sy);
+      }
+      g.stroke();
+    }
   }
   g.restore();
 }
@@ -2451,7 +2475,8 @@ function glInit() {
 /* 面片 → 三角形顶点流。**不按正反面过滤**（那件事在顶点着色器里做），
    所以缓冲内容只取决于几何与颜色，旋转时一个字节都不用重传。
    但 twinShow（只看 A / 只看 B）是**个体过滤**，必须在这里做：
-   overlay 与 2D 兜底都按 state.twinShow 过滤，GL 不过滤就会两个体都画。 */
+   overlay 与 2D 兜底都按 state.twinShow 过滤，GL 不过滤就会两个体都画。
+   每个顶点 12 个分量：位置、法线、颜色、防裂缝外扩的圆心（面心）。 */
 function glBuild(geo, cm, uni, twinShow) {
   const a = [];
   const show = (twinShow || state.twinShow) === "both" ? -1 : ((twinShow || state.twinShow) === "A" ? 0 : 1);
@@ -2459,9 +2484,8 @@ function glBuild(geo, cm, uni, twinShow) {
   for (const f of G.faces) {
     if (show >= 0 && f.indiv !== show) continue;
     const col = faceColorOf(f, cm || state.colorMode, uni === undefined ? state.uniform : uni);
-    const L = f.pts;
-    const c = f.c;                                           // 面心：VS 里做防裂缝外扩要用
-    for (let i = 1; i + 1 < L.length; i++) {                 // 扇形三角化（面都是凸的）
+    const L = f.pts, c = f.c;
+    for (let i = 1; i + 1 < L.length; i++) {                 // 扇形三角化（晶面都是凸的）
       for (const j of [0, i, i + 1]) {
         const p = L[j];
         a.push(p[0], p[1], p[2], f.n[0], f.n[1], f.n[2], col[0], col[1], col[2], c[0], c[1], c[2]);
@@ -2773,7 +2797,12 @@ function baseRotationOf(v) {
     : qToMat(qNorm(qAxis(c[0] / s, c[1] / s, c[2] / s, Math.atan2(s, d))));
 }
 
+/* 最近一次 restRotationOf 是不是走了"退一步"的宽松判据（10% 安全边距把所有候选都否掉时，
+   只要重心投影落在支撑多边形内就算站得住）。只给 app-check 的扫描用，渲染不读它。 */
+let lastRestRelaxed = false;
+
 function restRotationOf(faces, keepIfStable) {
+  lastRestRelaxed = false;
   if (!faces || faces.length < 4) return null;
   let V6 = 0, Cx = 0, Cy = 0, Cz = 0;
   for (const f of faces) {
@@ -2957,7 +2986,18 @@ function restRotationOf(faces, keepIfStable) {
     return baseRest ? null : (baseBest || best);
   };
   const res = solve();
-  if (res || !keepIfStable) return res;
+  if (res || !keepIfStable) {
+    if (res || baseRest) return res;
+    /* 一个候选都没有：细长晶体（石英针状、只勾 x 面的针体）躺在柱面上时，柱面又窄又长，
+       10% 的安全边距（按支撑多边形半径算）永远不够，于是整块晶体只能金鸡独立在针尖上。
+       退一步：只要重心投影落在支撑多边形内就算站得住——与整组摆放同一套退路；评分仍是
+       边距/重心高，所以细长晶体是"躺在一个柱面上"而不是"立在针尖上"。
+       已有姿态的晶体一个字节都不变：只有原本就没有姿态的变体才会走到这里。 */
+    marginK = 0;
+    const relaxed = solve();
+    lastRestRelaxed = !!relaxed;
+    return relaxed;
+  }
   marginK = 0;                                                     // 整组摆放的退一步：只要重心在支撑多边形内
   return solve();
 }
@@ -4325,6 +4365,73 @@ function paintFaces(g, opts, project, M, listIn) {
 /* 深底（黑底标本照 / dark 场景）上深墨棱线会黑成"一圈框"——换浅墨 */
 function edgeInkDark() { return voidSpecimen() || !!(BACKGROUNDS[state.bg] && BACKGROUNDS[state.bg].dark); }
 
+/* ── 叠层遮挡 ──────────────────────────────────────────────────────────────
+   晶纹与棱线是 Canvas 2D 叠在 GL 填充之上的：GL 有深度缓冲、叠层没有，只判「正面」就画。
+   两个完整个体（双晶拆解 / 穿插演示）互咬时，被对面挡住的晶面会把晶纹与棱线透到前面
+   那颗上——画面上就是一块横七竖八的花纹。
+   做法：求遮挡体落在该晶面上的影子。视点到晶面上一点的视线被挡 ⟺ 该点的屏幕位置落在
+   「遮挡体位于晶面之前（靠视点一侧）那一部分」的屏幕凸包里——同一条视线上、且在晶面
+   之前的点才是遮挡点，晶面之后的不算。线段落在凸包里的那一段不画。 */
+function convexHull2(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) {
+    const q = p[i];
+    while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop();
+    up.push(q);
+  }
+  lo.pop(); up.pop();
+  const h = lo.concat(up);
+  return h.length >= 3 ? h : null;
+}
+/* 线段 a→b 落在凸多边形 H（逆时针）内的参数区间；没有交集返回 null */
+function clipSegToConvex(a, b, H) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < H.length; i++) {
+    const p = H[i], q = H[(i + 1) % H.length];
+    const ex = q[0] - p[0], ey = q[1] - p[1];
+    const c0 = ex * (a[1] - p[1]) - ey * (a[0] - p[0]);   // cross(e, a - p)
+    const c1 = ex * dy - ey * dx;                          // cross(e, d)
+    if (Math.abs(c1) < 1e-12) { if (c0 < 0) return null; continue; }
+    const t = -c0 / c1;
+    if (c1 > 0) { if (t > t0) t0 = t; } else if (t < t1) t1 = t;
+    if (t0 >= t1) return null;
+  }
+  return [t0, t1];
+}
+/* 遮挡体 occFaces（凸体）落在晶面 f 上的影子的屏幕凸包；挡不到 f 时返回 null */
+function shadowHullOn(f, occFaces, P) {
+  const d0 = dot(f.n, f.c), pts = [];
+  const side = (v) => dot(f.n, v) - d0;                   // >0 = 在晶面之前（靠视点一侧）
+  for (const g of occFaces) {
+    const L = g.pts, m = L.length;
+    let sa = side(L[0]);
+    for (let i = 0; i < m; i++) {
+      const a = L[i], b = L[(i + 1) % m], sb = side(b);
+      if (sa > 0) pts.push(P(a));
+      if ((sa > 0) !== (sb > 0)) {                        // 遮挡体的棱穿过晶面：交点也在影子里
+        const t = sa / (sa - sb);
+        pts.push(P([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]));
+      }
+      sa = sb;
+    }
+  }
+  return pts.length >= 3 ? convexHull2(pts) : null;
+}
+/* 画一段棱线：被影子盖住的那一段不画 */
+function strokeSeg(g, a, b, H) {
+  const iv = H ? clipSegToConvex(a, b, H) : null;
+  if (!iv) { g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); return; }
+  if (iv[0] > 1e-4) { g.moveTo(a[0], a[1]); g.lineTo(a[0] + (b[0] - a[0]) * iv[0], a[1] + (b[1] - a[1]) * iv[0]); }
+  if (iv[1] < 1 - 1e-4) {
+    const x = a[0] + (b[0] - a[0]) * iv[1], y = a[1] + (b[1] - a[1]) * iv[1];
+    g.moveTo(x, y); g.lineTo(b[0], b[1]);
+  }
+}
+
 /* 只画叠在晶面上的部分：同色补缝描边、晶纹、真棱。填充归 GL。
    补缝描边按「棱的三维中点」着色，而不是按面心：GL 是逐像素着色的，
    面心色和逐像素填充会差几个百分点，1px 的缝看起来就像一圈描边。 */
@@ -4348,6 +4455,9 @@ function paintOverlay(g, opts, project, M, inst) {
   };
   const R = R0;
   const eye = [0, 0, DIST];
+  /* 两个完整个体同时在场：对面那个体是遮挡体，晶纹与棱线要按影子裁掉（见 shadowHullOn） */
+  const two = !!(G.twoBodies && (!inst || inst.main));
+  const others = two ? [G.faces.filter(g => g.indiv === 0), G.faces.filter(g => g.indiv === 1)] : null;
   for (const f of G.faces) {
     if (ts !== "both" && f.indiv !== (ts === "A" ? 0 : 1)) continue;
     /* 背面判定与描点必须用**同一个实例变换**：点过 instXform，法线过 RN（自转 + 整组 + 相机）。
@@ -4357,11 +4467,12 @@ function paintOverlay(g, opts, project, M, inst) {
     if (dot(wn, sub(eye, cw)) <= 0) continue;      // 只描正面（2D 版同样只描正面）
     const pts = f.pts.map(P);
     const L = f.loop;
+    const H = two ? shadowHullOn(f, others[f.indiv === 0 ? 1 : 0], P) : null;
     // 这里过去有一条"逐棱补缝"的同色描边，用来盖住相邻面之间透出背景的亚像素裂缝。
     // 但它把"关掉棱线也看得见一圈醒目轮廓"这毛病带进来了（见 GL_VS 的外扩注释）：
     // 描边颜色取的是棱中点的一次着色，而 GL 是逐像素着色，掠射处菲涅耳变化极快，
     // 两者对不上，于是每条棱都成了一道假线。裂缝现在由顶点着色器外扩约 1px 消掉。
-    if (state.striations) drawStriations(g, { f, wn, cw }, pts, R, project, inst);
+    if (state.striations) drawStriations(g, { f, wn, cw, H }, pts, R, project, inst);
     if (!state.edges) continue;
     g.beginPath();
     let any = false;
@@ -4370,7 +4481,7 @@ function paintOverlay(g, opts, project, M, inst) {
       const key = a < b ? a + "," + b : b + "," + a;
       if (!G.realEdges.has(key)) continue;
       const p0 = pts[i], p1 = pts[(i + 1) % L.length];
-      g.moveTo(p0[0], p0[1]); g.lineTo(p1[0], p1[1]);
+      strokeSeg(g, p0, p1, H);
       any = true;
     }
     if (any) {
@@ -4430,9 +4541,6 @@ function paintFaces2D(g, opts, project, M, inst) {
 
   for (const it of list) {
     const pts = it.f.pts.map(P);
-    g.beginPath();
-    pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
-    g.closePath();
     // 附加晶体的配色与 GL 逐字同源（sceneList 给的 cm/uni = 该外形的典型颜色）：
     // 旧版自己挑"第一个非无色"，钻石/白钨矿/方解石/鱼眼石等 4 种矿物与 GL 画出来是两个颜色
     let col = inst && !inst.main
@@ -4440,6 +4548,9 @@ function paintFaces2D(g, opts, project, M, inst) {
       : faceColor(it.f);
     let alpha = 1;
     if (!it.front) { col = [col[0] * 0.5, col[1] * 0.5, col[2] * 0.5]; alpha = 0.92; }
+    g.beginPath();
+    pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
+    g.closePath();
     g.fillStyle = rgbStr(shadeFace(col, it.wn, it.cw, eye, M), alpha);
     g.fill();
     g.strokeStyle = g.fillStyle;
@@ -4466,7 +4577,6 @@ function paintFaces2D(g, opts, project, M, inst) {
       g.stroke();
     }
   }
-
 }
 
 /* 主绘制：先画背景，再按不透明画到离屏，最后整体按通透度合成（避免每片半透明叠加出接缝） */
@@ -5000,7 +5110,7 @@ function selectMineral(id) {
   state.mineralId = id;
   const m = mineral();
   state.habitId = m.habits[0].id;
-  state.mask = (1 << m.habits[0].forms.length) - 1;
+  state.mask = defMask(m.habits[0]);
   applyHabitView(m.habits[0]);
   // 默认染色 = 该外形对应的典型颜色（变种习性带 color：祖母绿型=祖母绿绿……），
   // 没有就退回矿物最具代表性的颜色（数据里的 defColor：萤石绿、黄铁矿金、水晶紫……）。
@@ -5024,7 +5134,7 @@ function renderHabits() {
     b.innerHTML = `<span>${h.zh}<i> · ${h.en}</i></span><i>${h.counts.f} 面</i>`;
     b.onclick = () => {
       state.habitId = h.id;
-      state.mask = (1 << h.forms.length) - 1;
+      state.mask = defMask(h);
       applyHabitColor(h, m);        // 换外形 = 换成该变种的典型颜色（祖母绿型→祖母绿绿）
       applyHabitView(h);
       renderHabits(); rebuildGeometry(); draw(); syncPanels();
@@ -5771,7 +5881,7 @@ function renderMuseumRig() {
         b.textContent = h.zh;
         b.onclick = () => {
           state.habitId = h.id;
-          state.mask = (1 << h.forms.length) - 1;
+          state.mask = defMask(h);
           applyHabitColor(h, m);      // 展台上换外形同样换成该变种的典型颜色
           state.twinStep = null;
           applyTwinStep();          // 退出演示状态：恢复进演示前的 alpha/twinTint
@@ -6036,9 +6146,10 @@ function syncPanels() {
   }
   document.getElementById("splitVal").textContent = Math.round((state.twinSplit || 0) * 100) + "%";
   document.getElementById("splitR").value = Math.round((state.twinSplit || 0) * 100);
-  document.getElementById("spBoth").classList.toggle("on", state.twinShow === "both");
-  document.getElementById("spA").classList.toggle("on", state.twinShow === "A");
-  document.getElementById("spB").classList.toggle("on", state.twinShow === "B");
+  const spVal = state.twinShow;
+  document.getElementById("spBoth").classList.toggle("on", spVal === "both");
+  document.getElementById("spA").classList.toggle("on", spVal === "A");
+  document.getElementById("spB").classList.toggle("on", spVal === "B");
   // 生成演示按钮只在切转模型双晶（尖晶石律）出现；演示中切走则停止还原
   const genBtn = document.getElementById("genDemoBtn");
   if (genBtn) genBtn.style.display = (tw && tw.halfTwin) ? "" : "none";
@@ -6145,7 +6256,7 @@ const spBtn = (id, val) => { document.getElementById(id).onclick = () => {
 spBtn("spBoth", "both"); spBtn("spA", "A"); spBtn("spB", "B");
 document.getElementById("resetView").onclick = () => {
   if (state.museum) { state.turntable = false; const t = document.getElementById("mrTurn"); if (t) t.checked = false; }
-  if (state.museum) applyHabitView(habit()); else state.quat = Q_VIEW.slice();
+  applyHabitView(habit());   // 双晶外形有自己的默认机位（拆解方向要在屏幕里看得见），重置视角要回到那一个
   state.zoom = state.museum ? (state.zoomBase || 1) : 1; state.pan = [0, 0]; draw();
 };
 document.getElementById("resetAxes").onclick = () => {

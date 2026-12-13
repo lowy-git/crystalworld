@@ -80,5 +80,27 @@ console.log('\n[6] 消面：立方 + 八面体');
     smallOcta.poly.faces.length === 8 && smallOcta.visible[0] === 0, `可见面 ${smallOcta.visible.join('/')}`);
 }
 
+console.log('\n[7] 石英三方晶系（点群 32）：s {11-21} / x {51-61} / ξ {11-22}');
+{
+  const qz = { a: 4.9134, b: 4.9134, c: 5.4052, alpha: 90, beta: 90, gamma: 120 };
+  const L = lattice(qz), ops = pointGroup('32', L);
+  const elev = (hkl) => [...new Set(formPlanes(hkl, ops, L).map(p => Math.abs(Math.asin(p.n[2]) * 180 / Math.PI).toFixed(1)))].join('/');
+  const azim = (hkl) => [...new Set(formPlanes(hkl, ops, L)
+    .map(p => Math.round(((Math.atan2(p.n[1], p.n[0]) * 180 / Math.PI) + 360) % 360) % 360))].sort((a, b) => a - b).join('/');
+  ok('s {11-21} = 三指数 [111]：6 面、方位 60°/180°/300°、仰角 ±24.4°（三方双锥）',
+    formPlanes([1, 1, 1], ops, L).length === 6 && azim([1, 1, 1]) === '60/180/300' && elev([1, 1, 1]) === '24.4',
+    `方位 ${azim([1, 1, 1])} 仰角 ${elev([1, 1, 1])}`);
+  ok('s∧m = 37.96°（文献 37°58′）', near(interfacialAngle([1, 1, 1], [1, 0, 0], L), 37.963, 0.01),
+    interfacialAngle([1, 1, 1], [1, 0, 0], L).toFixed(3));
+  ok('x {51-61} = 三指数 [511]：6 面、上下三面方位错开 42°、仰角 ±8.0°（三方偏方面体——判左右形的晶面）',
+    formPlanes([5, 1, 1], ops, L).length === 6 && azim([5, 1, 1]).split('/').length === 6 && elev([5, 1, 1]) === '8.0',
+    `方位 ${azim([5, 1, 1])} 仰角 ${elev([5, 1, 1])}`);
+  ok('x∧m = 12.01°', near(interfacialAngle([5, 1, 1], [1, 0, 0], L), 12.013, 0.01),
+    interfacialAngle([5, 1, 1], [1, 0, 0], L).toFixed(3));
+  ok('ξ {11-22} = 三指数 [112]：6 面、仰角 ±42.3°（负三方双锥，比 s 更平——日本律双晶面）',
+    formPlanes([1, 1, 2], ops, L).length === 6 && azim([1, 1, 2]) === '60/180/300' && elev([1, 1, 2]) === '42.3',
+    `方位 ${azim([1, 1, 2])} 仰角 ${elev([1, 1, 2])}`);
+}
+
 console.log(`\n结果：${pass} PASS / ${fail} FAIL\n`);
 process.exit(fail === 0 ? 0 : 1);

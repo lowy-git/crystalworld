@@ -80,7 +80,7 @@ const orient = (pts, nRef) => {
 };
 
 // ---------- 截面 / 凸包 / 半空间切割 ----------
-// 2D 凸包（Andrew 单调链）。截面用来补平底、也用来画双晶域界。
+// 2D 凸包（Andrew 单调链）。截面用来补平底。
 function hull2D(pts) {
   const p = pts.slice().sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
   if (p.length < 3) return p;
@@ -99,7 +99,7 @@ function hull2D(pts) {
 
 // 平面 n·x = d 与一组多边形（可非凸、可多体）的截面轮廓，返回 3D 凸包顶点
 // 做法：收集所有"跨过该平面"的边与平面的交点，投影到平面内求凸包。
-// 用于补平底（日本律被基质截断的底部）与画双晶域界。
+// 用于补平底（日本律被基质截断的底部）。
 function sectionFromPolys(polys, n, d) {
   const u = Math.abs(n[0]) < 0.9 ? norm(cross(n, [1, 0, 0])) : norm(cross(n, [0, 1, 0]));
   const v = cross(n, u);
@@ -202,6 +202,7 @@ function buildGeometry(mineral, habit, mask, boxHalf) {
 
   const res = combination(mineral.cell, mineral.pointGroup, sub_forms, boxHalf ? { boxHalf } : {});
   const P = res.poly.verts;
+  let closedFlag = !res.clipped;   // 扫平重建后以重建结果为准
   let wholeFaces = null;        // 贯穿双晶的"完整个体"（只在拆解/只看一个体时画）
 
   // 个体 A 的面（多边形点列 + 归属）
@@ -349,7 +350,9 @@ function buildGeometry(mineral, habit, mask, boxHalf) {
       const polysB = polys.map(f => {
         const nB = applyM(T, f.n);
         return {
-          pts: f.pts.map(v => { const w = applyM(T, v); return [w[0] + shift[0], w[1] + shift[1], w[2] + shift[2]]; }),
+          // 镜面反射是反向变换：点的绕序会跟着反，必须用 orient 纠正，否则渲染端按绕序算法向，
+          // 个体 B 的每个面法向都朝内（接触双晶分支早已修过，贯穿分支的 B 体漏了）。
+          pts: orient(f.pts.map(v => { const w = applyM(T, v); return [w[0] + shift[0], w[1] + shift[1], w[2] + shift[2]]; }), nB),
           n: nB,
           form: f.form,
           indiv: 1,
@@ -358,14 +361,22 @@ function buildGeometry(mineral, habit, mask, boxHalf) {
       });
       const planesB = planesA.map(pl => {
         const nB = applyM(T, pl.n);
-        return { n: nB, D: pl.D + dot(nB, shift) };
+        return { n: nB, D: pl.D + dot(nB, shift), formIdx: pl.formIdx };
       });
 
       // 并集边界 = (∂A 去掉 B 内部) ∪ (∂B 去掉 A 内部)
       // 但"拆开 / 只看一个个体"要的是**完整个体**：并集把对方内部的那几片面删掉了，
       // 单独看就是一个开壳（萤石贯穿双晶会露出满天碎三角）。所以把完整个体也带上，
       // 打 hid 标记——合在一起时不画，拆解时才画。
-      const whole = [...polys.map(f => ({ ...f, indiv: 0 })), ...polysB];
+      // 两体的面共面重合时（巴西律：镜面把 m/r/z 映到同方位等距面）拆解视图里两片深度相同，
+      // 深度测试逐像素抢，晶纹与棱线会画两遍——画面上就是一块「花纹」。把 B 的完整体外扩 0.4%，
+      // 让它稳定地压在外面那一片上；并集面不动，所以默认视图仍然逐面精确。
+      const coplanar = polys.some(a => polysB.some(b => dot(a.n, b.n) > 0.9999
+        && Math.abs(dot(a.n, a.pts[0]) - dot(b.n, b.pts[0])) < 1e-4));
+      const wholeB = coplanar
+        ? polysB.map(f => ({ ...f, pts: f.pts.map(p => [p[0] * 1.004, p[1] * 1.004, p[2] * 1.004]) }))
+        : polysB;
+      const whole = [...polys.map(f => ({ ...f, indiv: 0 })), ...wholeB];
 
       // ── 伪六方扫平（道芬律的理想化并集）──
       // 两体的锥面互为同法线平行对（A 的 r 面 ∥ B 的 z 面，面距不同）。严格并集
@@ -376,33 +387,51 @@ function buildGeometry(mineral, habit, mask, boxHalf) {
       // 实现：并集不用严格并集，改用「每个单形取平行对面距较大者」的扫平平面组
       // 重建晶体；被抬面距的单形 = 对方个体的域（r 形面方位上是 B 的 z 面），
       // 供双色相间着色。单体（拆解/只看个体/穿插视图）仍用原始三方面貌。
-      if (habit.twin.sweepHex) {
-        const dSweep = new Map();            // sub-formIdx → 平行对的更大面距
-        for (const pa of planesA) for (const pb of planesB) {
+      //
+      // B 的非平行面（道芬律与巴西律里 B 的 s {11-21}、x {51-61} 落在另一半方位上，
+      // A 没有平行对面）必须作为额外平面并入：扫平只管平行对，不并入的话 B 的 s/x 面
+      // 在并集里整片消失——双晶在形态上就与单晶完全不可分辨，而 s/x 正是道芬律的
+      // 野外判据（quartzpage：两个 x 面、相邻的菱形 s 面）。
+      const useConvex = !!(habit.twin.sweepHex || habit.twin.bothDomains);
+      const dSweep = new Map();            // sub-formIdx → 平行对的更大面距
+      const extraPlanes = [];              // B 的非平行面
+      // 只拿真实晶面配对：截断盒的六个补盖平面（formIdx = -1）也在 planesA/B 里，
+      // 它们的法向是 ±x/±y/±z——石英 m 柱面在 90°/270° 方位正好与 ±y 补盖面同法线，
+      // 面距又比 m 大（盒子按完整聚形取），于是 m 会被"扫平"到盒壁上、还被贴上 B 域标签。
+      const realA = planesA.filter(pl => pl.formIdx >= 0);
+      const realB = planesB.filter(pl => pl.formIdx >= 0);
+      if (useConvex) {
+        for (const pa of realA) for (const pb of realB) {
           if (dot(pa.n, pb.n) > 0.99999 && pb.D > pa.D + 1e-9) {
             const cur = dSweep.get(pa.formIdx);
             if (cur === undefined || pb.D > cur) dSweep.set(pa.formIdx, pb.D);
           }
         }
-        if (dSweep.size) {
-          const sweptForms = sub_forms.map((f, i) => {
-            const D = dSweep.get(i);
-            if (D === undefined) return f;
-            const h3 = f.hkl.length === 4 ? [f.hkl[0], f.hkl[1], f.hkl[3]] : f.hkl;
-            return { ...f, k: +(D / faceNormal(h3, res.L).d).toFixed(4) };
-          });
-          const sw = combination(mineral.cell, mineral.pointGroup, sweptForms, boxHalf ? { boxHalf } : {});
-          polys = sw.poly.faces.map(f => {
-            const pl = sw.planes[f.planeIdx];
-            return {
-              pts: f.loop.map(i2 => sw.poly.verts[i2]),
-              n: pl.n,
-              form: idxMap[pl.formIdx],
-              indiv: dSweep.has(pl.formIdx) ? 1 : 0,
-              clip: !!pl.clip,
-            };
-          });
+        for (const pb of realB) {
+          if (realA.some(pa => dot(pa.n, pb.n) > 0.99999)) continue;
+          extraPlanes.push({ n: pb.n, D: pb.D, formIdx: pb.formIdx, indiv: 1 });
         }
+      }
+      if (useConvex && (dSweep.size || extraPlanes.length)) {
+        const sweptForms = sub_forms.map((f, i) => {
+          const D = dSweep.get(i);
+          if (D === undefined) return f;
+          const h3 = f.hkl.length === 4 ? [f.hkl[0], f.hkl[1], f.hkl[3]] : f.hkl;
+          return { ...f, k: +(D / faceNormal(h3, res.L).d).toFixed(4) };
+        });
+        const sw = combination(mineral.cell, mineral.pointGroup, sweptForms,
+          { ...(boxHalf ? { boxHalf } : {}), extraPlanes });
+        closedFlag = !sw.clipped;
+        polys = sw.poly.faces.map(f => {
+          const pl = sw.planes[f.planeIdx];
+          return {
+            pts: f.loop.map(i2 => sw.poly.verts[i2]),
+            n: pl.n,
+            form: idxMap[pl.formIdx],
+            indiv: pl.indiv ?? (dSweep.has(pl.formIdx) ? 1 : 0),
+            clip: !!pl.clip,
+          };
+        });
       } else {
         // ── 共享面合并：石英道芬律（绕 c 转 180°）与巴西律（{11-20} 镜面）里，m 柱面
         //    在双晶操作下自映射——A/B 的柱面完全共面。并集边界上这片区域只留一份，
@@ -515,7 +544,7 @@ function buildGeometry(mineral, habit, mask, boxHalf) {
     indiv: faces.map(f => f.indiv),
     clip: faces.map(f => (f.clip ? 1 : 0)),
     hid: faces.map(f => f.hid),
-    closed: !res.clipped,
+    closed: closedFlag,
     angles: anglesOf(verts, faces),
     counts: { v: verts.length, e: edges.size, f: shownFaces.length },
   };
@@ -564,8 +593,11 @@ for (const m of MINERALS) {
     }
     const masks = [];
     for (let mask = 1; mask < (1 << n); mask++) masks.push(mask | forceMask);
-    // 单形多于 4 个时只算"全部"与"去掉一个"，避免体积爆炸
-    const use = n <= 4 ? masks : [masks[masks.length - 1], ...masks.filter(x => x !== (1 << n) - 1)];
+    // 默认掩码：off 单形（s/x 这类罕见晶面）默认不勾，但变体里要预生成"勾上它"的那一档。
+    // 掩码必须全算：单形列表里每个勾选组合都要有对应几何，否则 variant() 只能"就近显示"，
+    // 勾选状态和画出来的晶体对不上（石英加了 s/x 之后 5 个单形 = 31 个变体）。
+    const defBits = h.forms.reduce((a, f, i) => a | (f.off ? 0 : 1 << i), 0);
+    const use = masks;
     // ── 参考尺寸：完整聚形的三轴半宽 ──
     // 只选部分单形时往往是开形（六方柱、菱面体单独存在都不闭合），原来按固定系数
     // 1.45×Dmax 截断，于是"只看六方柱"得到一个短粗六棱柱，而聚形里它被 r/z 面拉得
@@ -584,6 +616,8 @@ for (const m of MINERALS) {
     }
     const allKey = ((1 << n) - 1).toString(2).padStart(n, "0");
     const full = variants[allKey];
+    // 外形列表/卡片墙上的"面数"取**默认掩码**（off 单形不勾）那一档，与缩略图一致
+    const ref = variants[(defBits | forceMask).toString(2).padStart(n, "0")] ?? full;
 
     // 双晶默认视角：让第二个个体的 c 轴落在屏幕横向，否则容易正好指向镜头
     let view = null;
@@ -601,6 +635,7 @@ for (const m of MINERALS) {
       splitDir = h.twin.mode === "axis"
         ? h.twin.axis.slice()
         : (h3 ? faceNormal(h3, L0).n : [0, 0, 1]);
+      if (h.view) view = h.view;   // 数据里显式指定的机位优先（上面那条规则在两体 c 轴平行时退化成一个任意值）
     }
     mg.habits.push({
       id: h.id, zh: h.zh, en: h.en,
@@ -613,18 +648,20 @@ for (const m of MINERALS) {
         delta: h.twin.delta ?? null,
         halfTwin: h.twin.halfTwin ?? null,   // 切转模型：成分面截断两半、前半转 180° 拼回（尖晶石律）
         sweepHex: h.twin.sweepHex ?? null,   // 伪六方扫平：同法线平行对面取较大面距重建并集（道芬律）
+        bothDomains: h.twin.bothDomains ?? null,   // 两体共面：并集里并入 B 的非平行面（s/x），巴西律/道芬律用
         splitDir,   // 拆解方向（晶体坐标）：接触型沿结合面法向，贯穿型沿双晶轴
         demo: h.twin.demo ?? null,   // 演示文案（每条双晶律自己的 names/steps），丢掉就只剩通用兜底
       } : null,
       forms: h.forms.map((f, i) => ({
         idx: f.idx, zh: f.zh, en: f.en,
+        off: !!f.off,                 // 默认不勾选（罕见晶面）：defMask 跳过它，变体里另有"勾上"的一档
         // 单形的“面数”取该单形本身的晶面数（并集会把一片晶面切成多块多边形，不能直接数）
         faces: formPlanes(f.hkl, opsh, Lh, f.k ?? 1).length,
       })),
-      angles: full.angles,
+      angles: ref.angles,
       view,
-      counts: full.counts,
-      closed: full.closed,
+      counts: ref.counts,
+      closed: ref.closed,
       variants,
     });
   }

@@ -746,8 +746,9 @@ run(`state.alpha = null; state.transp = null; state.luster = null; state.incDens
 
 // ── 第八轮：石英道芬律 / 巴西律（真实穿插双晶：绕 c 转 180° / {11-20} 镜面反射。
 //    quartzpage（crs_twins/crs_forms）：道芬律 R+R 穿插、r/z 锥面不可分辨 → 伪六方；
-//    巴西律 R+L 以 {11-20} 柱面为镜面；两者的并集都会把单晶的 r/z 交替抹平）──
-run(`selectMineral("quartz"); state.habitId = "dauphine-twin"; rebuildGeometry(); syncPanels();`);
+//    巴西律 R+L 以 {11-20} 柱面为镜面；两者的并集都会把单晶的 r/z 交替抹平）
+//    这里固定 mask = 7（只勾 m+r+z）看经典伪六方并集；s/x 全勾的默认形态见 §45。──
+run(`selectMineral("quartz"); state.habitId = "dauphine-twin"; state.mask = 7; rebuildGeometry(); syncPanels();`);
 check("石英道芬律：绕 [0001] 转 180° 的穿插双晶（mode=axis, axis=[001]）", (() => {
   const t = run(`JSON.stringify(habit().twin)`);
   return /"mode":"axis"/.test(t) && /"axis":\[0,0,1\]/.test(t) && run(`habit().twin.angle`) === 180;
@@ -809,12 +810,12 @@ check("道芬律可拆解（splitDir = c 轴 [0,0,1]），拆开后个体是完�
     && run(`habit().twin.splitDir.join()`) === "0,0,1"
     && run(`variant().hid.some(x => x)`) === true;
 })());
-run(`state.habitId = "brazil-twin"; rebuildGeometry(); syncPanels();`);
+run(`state.habitId = "brazil-twin"; state.mask = 7; rebuildGeometry(); syncPanels();`);
 check("石英巴西律：{11-20} 镜面反射（mode=mirror，R+L 左右形互生）", (() => {
   const t = run(`JSON.stringify(habit().twin)`);
   return /"mode":"mirror"/.test(t) && /"plane":\[1,1,-2,0\]/.test(t);
 })(), run(`JSON.stringify(habit().twin)`));
-check("巴西律：镜面含 c 轴（plane l=0）且并集形态与单晶完全一致（18 面、锥面两档面距 = r/z 各一档——形态学不可辨）", (() => {
+check("巴西律（只勾 m+r+z）：镜面含 c 轴（plane l=0）且并集形态与单晶完全一致（18 面、锥面两档面距 = r/z 各一档——形态学不可辨）", (() => {
   const r = run(`JSON.stringify((() => {
     const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
     const caps = GEO.faces.filter(f => Math.abs(f.n[2]) > 0.5);
@@ -825,11 +826,195 @@ check("巴西律：镜面含 c 轴（plane l=0）且并集形态与单晶完全�
   return run(`habit().twin.plane[3]`) === 0 && o.n === 18 && o.caps === 12 && o.uni === 2;
 })(), `o=${run("JSON.stringify((() => { const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]; const caps=GEO.faces.filter(f=>Math.abs(f.n[2])>0.5); return { n: GEO.faces.length, caps: caps.length, uni: new Set(caps.map(f => Math.abs(dot(f.n, f.pts[0])).toFixed(2))).size }; })())")}`);
 check("单晶石英 r/z 交替可见（r 面 form=1 与 z 面 form=2 并存，r 大 z 小）", (() => {
-  run(`state.habitId = "prismatic"; rebuildGeometry();`);
+  run(`state.habitId = "prismatic"; state.mask = defMask(habit()); rebuildGeometry();`);
   const r = run(`JSON.stringify({ forms: [...new Set(GEO.faces.map(f => f.form))], f: GEO.faces.length })`);
   const o = JSON.parse(r);
   return o.forms.includes(1) && o.forms.includes(2) && o.f === 18;
 })(), `o=${run("JSON.stringify({ forms: [...new Set(GEO.faces.map(f => f.form))], f: GEO.faces.length })")}`);
+/* ── §45 石英晶习补全（quartzpage crs_habits / crs_twins）──────────────────────
+   ① s {11-21}、x {51-61} 两个三方双锥作为"默认不勾的罕见单形"补进单晶与双晶：
+      s 在 60°/180°/300° 三个方位，x 在 39°/81°/159°/201°/279°/321° 六个方位；
+   ② 四个新晶习：三方锥状（缺 z 面）/ 针状 / 坎伯兰型（伪六方、m 极小）/ 提契诺型（陡菱面体收尖）；
+   ③ 道芬律与巴西律的默认形态：s/x 在两体落在互补方位（六个方位都有）= 野外判据
+      （quartzpage：「两个 x 面」「两个相邻的菱形 s 面」）。 ── */
+{
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+  const MEAS = `(() => {
+    const area = pts => { let nx = 0, ny = 0, nz = 0;
+      for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length];
+        nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]); }
+      return Math.hypot(nx, ny, nz) / 2; };
+    const byForm = {}, byIndiv = {}, az = {};
+    let minA = 1e9, nan = false;
+    for (const f of GEO.faces) {
+      byForm[f.form] = (byForm[f.form] || 0) + 1;
+      byIndiv[f.indiv] = (byIndiv[f.indiv] || 0) + 1;
+      minA = Math.min(minA, area(f.pts));
+      if (!isFinite(f.n[0])) nan = true;
+      const a = Math.round(((Math.atan2(f.n[1], f.n[0]) * 180 / Math.PI) + 360) % 360) % 360;
+      (az[f.form] ||= []).push(a);
+    }
+    const azOf = {}; for (const k in az) azOf[k] = [...new Set(az[k])].sort((x, y) => x - y);
+    return { n: GEO.faces.length, byForm, byIndiv, az: azOf, minA: +minA.toFixed(4), nan, closed: variant().closed };
+  })()`;
+  const at = (hid, mask) => {
+    run(`selectMineral("quartz"); state.habitId = "${hid}"; state.mask = ${mask};
+         state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null; rebuildGeometry();`);
+    return J(MEAS);
+  };
+
+  // ① off 单形：默认掩码跳过，勾上才出现
+  const def = J(`(() => { selectMineral("quartz"); state.habitId = "prismatic";
+    return { mask: defMask(habit()), off: habit().forms.map(f => !!f.off), n: habit().forms.length }; })()`);
+  check("石英单晶默认掩码跳过 off 单形：标准柱状默认只勾 m+r+z（mask=7），s/x 两个罕见单形默认不勾",
+    def.mask === 7 && def.n === 5 && def.off.join() === "false,false,false,true,true",
+    `o=${JSON.stringify(def)}`);
+
+  const p0 = at("prismatic", 7), ps = at("prismatic", 15), px = at("prismatic", 23), p1 = at("prismatic", 31);
+  check("标准柱状：默认 18 面（m6+r6+z6）→ 勾 s {11-21} 24 面（s 在 60°/180°/300°）→ 勾 x {51-61} 24 面（x 六个方位）→ 全勾 30 面，全部闭合",
+    p0.n === 18 && p0.closed && ps.n === 24 && ps.az["3"].join() === "60,180,300" && px.n === 24 && px.az["4"].length === 6
+    && p1.n === 30 && p1.byForm["3"] === 6 && p1.byForm["4"] === 6 && p1.closed && !p1.nan,
+    `o=${JSON.stringify({ def: p0.n, s: ps.n, x: px.n, all: p1.n, sAz: ps.az["3"], xAz: px.az["4"] })}`);
+
+  // ② 四个新晶习
+  const tri = at("trigonal", 3), nee = at("needle", 7), cum = at("cumberland", 7), tes = at("tessin", 31);
+  check("四个新晶习全部闭合、无 NaN：三方锥状 12 面（缺 z 面）/ 针状 18 面 / 坎伯兰型 18 面（伪六方）/ 提契诺型 30 面（五单形各 6 面）",
+    tri.n === 12 && tri.byForm["1"] === 6 && !tri.byForm["2"] && tri.closed && !tri.nan
+    && nee.n === 18 && nee.closed && !nee.nan
+    && cum.n === 18 && cum.closed && !cum.nan
+    && tes.n === 30 && [0, 1, 2, 3, 4].every(k => tes.byForm[k] === 6) && tes.closed && !tes.nan,
+    `o=${JSON.stringify({ trigonal: tri.byForm, needle: nee.byForm, cumberland: cum.byForm, tessin: tes.byForm })}`);
+
+  // ③ 双晶默认形态
+  const d7 = at("dauphine-twin", 7), d31 = at("dauphine-twin", 31);
+  check("道芬律默认掩码（s/x 全勾）：42 面 = m6+r6+z6+s12+x12，两域交替（indiv 0:24 / 1:18），s 落在六个方位、x 落在十二个方位，闭合无碎面",
+    d31.n === 42 && d31.byForm["0"] === 6 && d31.byForm["1"] === 6 && d31.byForm["2"] === 6
+    && d31.byForm["3"] === 12 && d31.byForm["4"] === 12
+    && d31.byIndiv["0"] === 24 && d31.byIndiv["1"] === 18
+    && d31.az["3"].length === 6 && d31.az["4"].length === 12
+    && d31.closed && !d31.nan && d31.minA > 1e-3,
+    `o=${JSON.stringify({ byForm: d31.byForm, byIndiv: d31.byIndiv, sAz: d31.az["3"], xAz: d31.az["4"], minA: d31.minA })}`);
+  check("道芬律只勾 m+r+z（mask=7）仍是 18 面伪六方并集：s/x 不勾时与单晶同样不可分辨",
+    d7.n === 18 && d7.byForm["0"] === 6 && d7.byForm["1"] === 6 && d7.byForm["2"] === 6 && d7.closed,
+    `o=${JSON.stringify({ n: d7.n, byForm: d7.byForm, byIndiv: d7.byIndiv })}`);
+
+  const b7 = at("brazil-twin", 7), b31 = at("brazil-twin", 31);
+  check("巴西律：只勾 m+r+z 时并集仍是 18 面、0 个 B 体面（镜面把 r/z/m 各自映到同方位等距面 → B ≡ A，形态学不可辨）；勾上 s/x 才是 42 面、12 个 B 体面",
+    b7.n === 18 && b7.byIndiv["1"] === undefined && b7.closed
+    && b31.n === 42 && b31.byIndiv["1"] === 12 && b31.az["3"].length === 6 && b31.az["4"].length === 12 && b31.closed && !b31.nan,
+    `o=${JSON.stringify({ mrz: { n: b7.n, byIndiv: b7.byIndiv }, sx: { n: b31.n, byIndiv: b31.byIndiv, sAz: b31.az["3"] } })}`);
+
+  run(`selectMineral("quartz"); state.habitId = "prismatic"; state.mask = defMask(habit()); rebuildGeometry();`);
+}
+/* ── §49 巴西律改回「两个体」的穿插双晶（撤掉 §46/§48 的双晶域可视化）────────────
+   用户否决了域：巴西律是两个石英单晶的穿插双晶，菜单必须是「两个体 / 只看 A / 只看 B」。
+   验证：① 域机制在数据、模板、面板里一处不剩；② 默认掩码 s/x 全勾——两个体的 s/x 落在互补方位；
+   ③ 只看 A / 只看 B / 拆解切到完整个体（各 30 面），滑杆可用；④ 并集里没有两片共面的晶面
+   （共面重叠会深度打架，画面上就是「斑驳」）；⑤ GL 顶点流的防裂缝圆心仍然每面一个。 ── */
+{
+  const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+  const set = (extra) => run(`selectMineral("quartz"); state.habitId = "brazil-twin"; state.mask = defMask(habit());
+    state.twinShow = "both"; state.twinSplit = 0; state.twinStep = null; ${extra} rebuildGeometry();`);
+  const CNT = `(() => { const byForm = {}, byIndiv = {};
+    for (const f of GEO.faces) { byForm[f.form] = (byForm[f.form] || 0) + 1; byIndiv[f.indiv] = (byIndiv[f.indiv] || 0) + 1; }
+    return { n: GEO.faces.length, byForm, byIndiv, closed: variant().closed }; })()`;
+  const AZ = `(() => { const out = {};
+    for (const f of GEO.faces) { const a = Math.round(((Math.atan2(f.n[1], f.n[0]) * 180 / Math.PI) + 360) % 360) % 360;
+      const k = f.form + ":" + f.indiv; (out[k] ||= new Set()).add(a); }
+    const r = {}; for (const k in out) r[k] = [...out[k]].sort((x, y) => x - y); return r; })()`;
+  const OUT = `(() => { let worst = 1e9; for (const f of GEO.faces) {
+      const d = f.n[0]*f.c[0] + f.n[1]*f.c[1] + f.n[2]*f.c[2]; if (d < worst) worst = d; }
+    return +worst.toFixed(4); })()`;     // 凸体包住原点 → 朝外的面 n·c 恒正（绕序反了就是负）
+
+  set("syncPanels();");
+  const gone = {
+    data: run(`habit().twin.domains === undefined`) === true,
+    fn: run(`typeof applyTwinDomains === "undefined" && typeof domColor === "undefined" && typeof drawDomainSection === "undefined"`) === true,
+    geo: run(`!GEO.dom && !GEO.domEdges && !GEO.faces.some(f => f.pieces)`) === true,
+    // 桩 DOM 的 getElementById 对任何 id 都返回元素、按钮文字也不来自 HTML——面板部分只能做源码级断言
+    box: !/id="domBox"/.test(html) && !/双晶域|两个域|只看右旋|只看左旋/.test(html),
+    labels: /id="spBoth">两个体</.test(html) && /id="spA">只看 A</.test(html) && /id="spB">只看 B</.test(html),
+    slider: !/getElementById\("splitR"\)\.disabled/.test(code),
+    mask: run(`defMask(habit())`),
+  };
+  check("双晶域机制彻底移除：数据里没有 domains、脚本里没有切域/着色/截面函数、页面里没有域框与「两个域」字样；菜单回到「两个体 / 只看 A / 只看 B」，拆解滑杆不再被停用，默认掩码把 s/x 勾上（31）",
+    Object.values(gone).every(v => v === true || v === 31), `o=${JSON.stringify(gone)}`);
+
+  set("");
+  const u = { ...J(CNT), out: J(OUT) }, az = J(AZ);
+  check("巴西律默认（s/x 全勾）：并集 42 面 = m6+r6+z6+s12+x12，B 体贡献 12 片（s6+x6）；A 的 s 在 60/180/300、B 的 s 在 0/120/240（互补方位）——并集里 s 六个方位、x 十二个方位",
+    u.n === 42 && u.byForm["0"] === 6 && u.byForm["1"] === 6 && u.byForm["2"] === 6 && u.byForm["3"] === 12 && u.byForm["4"] === 12
+    && u.byIndiv["0"] === 30 && u.byIndiv["1"] === 12 && u.closed
+    && az["3:0"].join() === "60,180,300" && az["3:1"].join() === "0,120,240" && az["4:0"].length === 6 && az["4:1"].length === 6,
+    `o=${JSON.stringify({ u, az })}`);
+
+  const cop = J(`(() => { const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    let same = 0; const L = GEO.faces;
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const a = L[i], b = L[j];
+      if (dot(a.n, b.n) > 0.9999 && Math.abs(dot(a.n, a.pts[0]) - dot(b.n, b.pts[0])) < 1e-6) same++;
+    }
+    return { same, n: L.length }; })()`);
+  check("并集里没有两片共面的晶面（A、B 的 m/r/z 已在构建期合并成一片）——共面重叠会深度打架，画面上就是「斑驳」",
+    cop.same === 0 && cop.n === 42, `o=${JSON.stringify(cop)}`);
+
+  const one = (show, split) => { set(`state.twinShow = "${show}"; state.twinSplit = ${split};`); return { c: J(CNT), az: J(AZ), out: J(OUT) }; };
+  const A = one("A", 0), B = one("B", 0), sp = one("both", 0.4);
+  check("只看 A / 只看 B：各是完整个体 30 面（m6+r6+z6+s6+x6），s 方位互补（A 的 60/180/300，B 的 0/120/240），每个面的法向都朝外",
+    A.c.n === 30 && B.c.n === 30 && A.c.byForm["3"] === 6 && A.c.byForm["4"] === 6 && B.c.byForm["3"] === 6 && B.c.byForm["4"] === 6
+    && Object.keys(A.c.byIndiv).join() === "0" && Object.keys(B.c.byIndiv).join() === "1"
+    && A.az["3:0"].join() === "60,180,300" && B.az["3:1"].join() === "0,120,240"
+    && A.out > 0 && B.out > 0 && u.out > 0,
+    `o=${JSON.stringify({ A: A.c, B: B.c, sA: A.az["3:0"], sB: B.az["3:1"], outA: A.out, outB: B.out, outU: u.out })}`);
+  check("拆解 40%：切到两个完整个体（60 面，A30 + B30），个体 B 沿双晶面法向平移",
+    sp.c.n === 60 && sp.c.byIndiv["0"] === 30 && sp.c.byIndiv["1"] === 30, `o=${JSON.stringify(sp.c)}`);
+
+  const tie = J(`(() => { selectMineral("quartz"); state.habitId = "brazil-twin"; state.mask = defMask(habit());
+    state.twinShow = "both"; state.twinSplit = 0.4; state.twinStep = null; rebuildGeometry();
+    const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+    const L = GEO.faces; let same = 0;
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const a = L[i], b = L[j]; if (a.indiv === b.indiv) continue;
+      if (dot(a.n, b.n) > 0.9999 && Math.abs(dot(a.n, a.pts[0]) - dot(b.n, b.pts[0])) < 1e-4) same++;
+    }
+    return { same, n: L.length, outB: +Math.min(...L.filter(f => f.indiv === 1).map(f => dot(f.n, f.c))).toFixed(4) }; })()`);
+  check("拆解视图里 A、B 没有共面重合的晶面（B 的完整体外扩 0.4%，稳定压在外面那一片上）——共面深度相同时晶纹与棱线会画两遍，画面上就是一块「花纹」",
+    tie.same === 0 && tie.n === 60 && tie.outB > 0, `o=${JSON.stringify(tie)}`);
+
+  const view = J(`(() => { selectMineral("quartz"); state.habitId = "brazil-twin"; state.mask = defMask(habit()); rebuildGeometry();
+    applyHabitView(habit());
+    const R = qToMat(state.quat), s = mv(R, habit().twin.splitDir);
+    const vis = { A: 0, B: 0 };
+    for (const f of GEO.faces) { if (f.form >= 3 && mv(R, f.n)[2] > 0.12) vis[f.indiv === 1 ? "B" : "A"]++; }
+    return { yaw: habit().view.yaw, inPlane: +Math.hypot(s[0], s[1]).toFixed(3), sA: vis.A, sB: vis.B }; })()`);
+  check("巴西律默认机位绕 c 轴转 90°：拆解方向（双晶面法向）落在屏幕平面内（屏幕内分量 > 0.9），拖滑杆时两体横向分开而不是前后拉开；A、B 的 s/x 面在视野里各占一半；重置视角回到该机位",
+    view.yaw === 90 && view.inPlane > 0.9 && view.sA >= 3 && view.sB >= 3
+    && /getElementById\("resetView"\)\.onclick[\s\S]{0,240}applyHabitView\(habit\(\)\)/.test(code),
+    `o=${JSON.stringify(view)}`);
+
+  const steps = J(`[0, 1, 2, 3].map(s => { selectMineral("quartz"); state.habitId = "brazil-twin"; state.mask = defMask(habit());
+    state.twinShow = "both"; state.twinSplit = 0; state.twinStep = s; applyTwinStep(); rebuildGeometry();
+    return { s, n: GEO.faces.length, show: state.twinShow, tint: state.twinTint }; })`);
+  check("生成演示四步：单体 A（30 面）→ 单体 B（30 面）→ 两完整体半透明穿插（60 面）→ 并集（42 面）",
+    steps.map(x => x.n).join() === "30,30,60,42" && steps[0].show === "A" && steps[1].show === "B"
+    && steps[2].show === "both" && steps[3].show === "both" && steps[2].tint && steps[3].tint,
+    `o=${JSON.stringify(steps)}`);
+
+  set("");
+  const cen = J(`(() => { const V = glBuild(GEO, state.colorMode, state.uniform, state.twinShow);
+    const used = [];
+    for (let i = 0; i < V.length; i += 12) {
+      const c = [V[i + 9], V[i + 10], V[i + 11]];
+      if (!used.some(u => Math.abs(u[0] - c[0]) + Math.abs(u[1] - c[1]) + Math.abs(u[2] - c[2]) < 1e-5)) used.push(c);
+    }
+    const fc = GEO.faces.map(f => f.c);            // 顶点流是 Float32Array，与双精度的面心差 1e-8 量级
+    const all = used.every(u => fc.some(f => Math.abs(f[0] - u[0]) + Math.abs(f[1] - u[1]) + Math.abs(f[2] - u[2]) < 1e-5));
+    return { n: used.length, m: fc.length, all, tris: V.length / 36, want: GEO.faces.reduce((a, f) => a + f.pts.length - 2, 0) }; })()`);
+  check("GL 顶点流：三角形数 = 各晶面扇形三角化之和，防裂缝外扩的圆心每面一个（42 个，全部等于晶面面心）",
+    cen.n === 42 && cen.m === 42 && cen.all && cen.tris === cen.want, `o=${JSON.stringify(cen)}`);
+
+  run(`selectMineral("quartz"); state.habitId = "prismatic"; state.mask = defMask(habit()); rebuildGeometry();`);
+}
 // ── 尖晶石律切转模型（Wikipedia Spinel_twin 图）：成分面截断、前半转 180° 拼回 ──
 check("尖晶石律三矿物（萤石/钻石/尖晶石）：{111} 八面体 + 切转模型（halfTwin，无 axisShift）+ demo", (() => {
   const r = run(`JSON.stringify(["fluorite", "diamond", "spinel"].map(id => {
@@ -3357,8 +3542,14 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
       if (Math.abs(off + z0) <= eps && Math.abs(dot(n, u) + 1) <= 1e-6) { onFace = true; break; }
     }
     const ok = !!GEO.restRot && stable && sup.length >= 3 && !!poly && poly.length >= 3 && margin >= 0.10 * faceR;
-    return { ok, restRot: !!GEO.restRot, z0: +z0.toFixed(4), nSup: sup.length, polyN: poly ? poly.length : 0,
-             stable, margin: +margin.toFixed(4), faceR: +faceR.toFixed(4), hC: +hC.toFixed(4), onFace, faces: GEO.faces.length };
+    /* 宽松判据（restRotationOf 的"退一步"）：10% 边距把所有候选都否掉时，只要求重心投影落在
+       支撑多边形内。细长晶体（石英针状 / 只勾 x 面的针体）靠这条路才躺得下来；
+       另有 hC 判据：躺倒时重心离支撑面很近（< 0.3·ext），立在针尖上时 hC ≈ 半个长度。 */
+    const relaxed = !!GEO.restRelaxed;
+    const okRelaxed = relaxed && !!GEO.restRot && stable && onFace && sup.length >= 3 && !!poly && poly.length >= 3
+      && margin > 0 && hC < 0.30 * ext;
+    return { ok, relaxed, okRelaxed, restRot: !!GEO.restRot, z0: +z0.toFixed(4), nSup: sup.length, polyN: poly ? poly.length : 0,
+             stable, margin: +margin.toFixed(4), faceR: +faceR.toFixed(4), hC: +hC.toFixed(4), ext: +ext.toFixed(4), onFace, faces: GEO.faces.length };
   }`;
   const setCase = (mi, hid, extra = "") => run(`(() => {
     selectMineral("${mi}"); state.habitId = "${hid}"; state.mask = defMask(habit());
@@ -3422,7 +3613,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
   {
     const res = J(`(() => {
       const meas = ${MEAS_SRC};
-      const out = { twinVar: 0, twinBad: [], singleVar: 0, singleOdd: [], singleNoPose: [], twinMinMargin: 1e9 };
+      const out = { twinVar: 0, twinBad: [], twinRelaxed: [], singleVar: 0, singleOdd: [], singleNoPose: [], singleRelaxed: [], twinMinMargin: 1e9 };
       for (const m of DATA.minerals) {
         selectMineral(m.id);
         for (const h of m.habits) {
@@ -3438,11 +3629,13 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
             if (h.twin) {
               out.twinVar++;
               out.twinMinMargin = Math.min(out.twinMinMargin, r.margin);
-              if (!r.ok) out.twinBad.push(Object.assign({ tag }, r));
+              if (r.relaxed) out.twinRelaxed.push(tag);
+              if (!r.ok && !r.okRelaxed) out.twinBad.push(Object.assign({ tag }, r));
             } else {
               out.singleVar++;
+              if (r.relaxed) out.singleRelaxed.push(tag);
               if (!r.restRot) out.singleNoPose.push(tag);
-              else if (!(r.stable && r.onFace && r.margin >= 0.10 * r.faceR)) out.singleOdd.push(Object.assign({ tag }, r));
+              else if (!(r.stable && r.onFace && r.margin >= 0.10 * r.faceR) && !r.okRelaxed) out.singleOdd.push(Object.assign({ tag }, r));
             }
           }
         }
@@ -3452,7 +3645,9 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
     check("全外形 × 全变体扫描：所有双晶变体都稳定着地（多点支撑），凸单晶仍然只按晶面躺倒、姿态不变",
       res.twinBad.length === 0 && res.singleOdd.length === 0 && res.twinVar > 0 && res.singleVar > 0,
       JSON.stringify({ twinVar: res.twinVar, twinMinMargin: res.twinMinMargin, twinBad: res.twinBad,
-                       singleVar: res.singleVar, singleOdd: res.singleOdd, singleNoPose: res.singleNoPose }));
+                       twinRelaxed: res.twinRelaxed,
+                       singleVar: res.singleVar, singleOdd: res.singleOdd, singleNoPose: res.singleNoPose,
+                       singleRelaxed: res.singleRelaxed }));
   }
 
   run(`location.hash = "#/studio"; applyRoute(); selectMineral("fluorite"); state.habitId = "cube"; state.mask = defMask(habit());

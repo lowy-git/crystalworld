@@ -295,6 +295,9 @@ export function combination(cell, groupName, forms, opts = {}) {
   forms.forEach((f, fi) => {
     for (const p of formPlanes(f.hkl, ops, L, f.k ?? 1)) planes.push({ ...p, formIdx: fi, clip: false });
   });
+  // 额外平面：双晶里另一个体带来的、A 没有平行对面的晶面（道芬律/巴西律的 s、x 面
+  // 落在另一半方位上）。直接并入半空间求交，与扫平后的 A 面一起围出两域共面的宏观晶形。
+  for (const p of opts.extraPlanes ?? []) planes.push({ n: p.n, D: p.D, formIdx: p.formIdx, clip: false, indiv: p.indiv ?? 1 });
   let poly = buildPolyhedron(planes);
   let clipped = false;
   if ((poly.faces.length === 0 || !isClosedPoly(poly)) && opts.box !== false) {
