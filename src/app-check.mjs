@@ -414,7 +414,7 @@ const r2info = () => run(`JSON.stringify((() => {
   card.onclick();
   const opened = mineral().id + "/" + state.habitId + " @" + location.hash + " mode=" + (document.body.classList.contains("browse-mode") ? "browse" : "studio");
   head.onclick();
-  const page = mineral().id + " @" + location.hash + " mode=" + (document.body.classList.contains("museum-mode") ? "museum" : "?");
+  const page = mineral().id + " @" + location.hash + " mode=" + (document.body.classList.contains("minerals-mode") ? "minerals" : "?");
   location.hash = "#/studio"; applyRoute();
   return { opened, page };
 })())`);
@@ -579,9 +579,9 @@ check("标本卡：矿物页产地导出走标本版式（尺寸 4:3 + 副标题
   return o.w === 1400 && o.h === 1050 && o.sub.indexOf("标本卡") >= 0
     && o.note.indexOf("固定版式") >= 0 && o.file.indexOf("克什米尔之王") >= 0 && o.museum === true;
 })(), run(`JSON.stringify({ w: (buildExportCanvas() || {}).width, file: fileName("png") })`));
-check("晶体卡：无产地矿物页仍走图鉴版式（字段勾选在，矿物学信息齐）", (() => {
+check("晶体卡：无产地代表展台（#/specimens/<矿>）仍走图鉴版式（字段勾选在，矿物学信息齐）", (() => {
   const r = run(`JSON.stringify((() => {
-    location.hash = "#/m/beryl"; applyRoute();
+    location.hash = "#/specimens/beryl"; applyRoute();
     document.getElementById("openExport").onclick();
     const n = document.getElementById("expFields").children.length;   // FIELDS 勾选数
     const cvn = buildExportCanvas();
@@ -1794,7 +1794,7 @@ const glLastOptsOk = (glw, vw, vh) => {
     return bad.length === 0;
   })(), `bad=${run(`["pyrite","quartz"].filter(id => { const m = DATA.minerals.find(x=>x.id===id); return !m.localities ? id + ":无" : m.localities.length < 2 ? id + ":" + m.localities.length : ""; }).join(",")`)}`);
   run(`location.hash = "#/m/pyrite/navajun"; applyRoute();`);
-  check("路由 #/m/矿物/产地：进入矿物子页（body class + extras 按数据装载 + 状态回读）", (() => {
+  check("路由 #/specimens/矿物/产地（旧 #/m/... 重定向）：进入标本展柜（body class + extras 按数据装载 + 状态回读）", (() => {
     const r = run(`JSON.stringify({
       mode: document.body.classList.contains("museum-mode"),
       shown: document.getElementById("museum").style.display !== "none",
@@ -1807,7 +1807,7 @@ const glLastOptsOk = (glw, vw, vh) => {
     const o = JSON.parse(r);
     return o.mode === true && o.shown === true && o.n === 3 && o.settle === true
       && o.museum && o.museum.mineralId === "pyrite" && o.museum.locId === "navajun"
-      && o.items === 2 && o.hash === "#/m/pyrite/navajun";
+      && o.items === 2 && o.hash === "#/specimens/pyrite/navajun";
   })(), run(`JSON.stringify({ n: state.extras.length, items: document.getElementById("mList").children.length, museum: state.museum, hash: location.hash })`));
   check("展柜控制栏：4 场景（全黑悬浮/木台/白台/玻璃台）+ 背板开关 + 灯组初值随产地 + 转台默认开", (() => {
     const r = run(`JSON.stringify((() => {
@@ -1841,7 +1841,7 @@ const glLastOptsOk = (glw, vw, vh) => {
     const r = run(`JSON.stringify((() => {
       location.hash = "#/studio"; applyRoute();
       const afterExit = state.turntable;
-      location.hash = "#/browse"; applyRoute();
+      location.hash = "#/minerals"; applyRoute();
       const afterBrowse = state.turntable;
       location.hash = "#/m/beryl/kashmir"; applyRoute();
       const afterEnter = state.turntable;
@@ -1992,9 +1992,9 @@ const glLastOptsOk = (glw, vw, vh) => {
     const o = JSON.parse(r);
     return o.yaw === 0 && o.lock === false && o.move === false && o.n === 10;
   })(), run(`JSON.stringify({ yaw: state.groupYaw, lock: state.groupLock })`));
-  check("两窗体路由：#/browse 卡片墙按矿物分组（12 组头 + 全部晶体卡 + 缩略图）", (() => {
+  check("晶形一览路由 #/forms：卡片墙按矿物分组（18 组头 + 全部晶体卡 + 缩略图）", (() => {
     const r = run(`JSON.stringify((() => {
-      location.hash = "#/browse"; applyRoute();
+      location.hash = "#/forms"; applyRoute();
       let heads = 0, cards = 0, thumbs = 0, habitTotal = 0;
       for (const m of DATA.minerals) habitTotal += m.habits.length;
       for (const c of document.getElementById("browseGrid").children) {
@@ -2011,7 +2011,7 @@ const glLastOptsOk = (glw, vw, vh) => {
     return o.mode === true && o.shown === true && o.heads === 18
       && o.cards === o.habitTotal && o.thumbs === o.habitTotal;
   })(), run(`JSON.stringify((() => { let h = 0, c = 0; for (const x of document.getElementById("browseGrid").children) { if (x.className === "bhead") h++; if (x.className === "bcard") c++; } return { h, c }; })())`));
-  check("晶体卡点击：载入该晶体并回工作区（#/studio），矿物名进矿物页", (() => {
+  check("晶体卡点击：载入该晶体并进工作台（#/forms/<矿>/<外形>），矿物名进矿物档案（#/minerals/<矿>）", (() => {
     const r = run(`JSON.stringify((() => {
       // 找石英的第一张晶体卡（mineralId 记录在 onclick 闭包里，用行为验证）
       const grid = document.getElementById("browseGrid").children;
@@ -2020,16 +2020,16 @@ const glLastOptsOk = (glw, vw, vh) => {
       card.onclick();
       const opened = mineral().id + "/" + state.habitId + " @" + location.hash
         + " mode=" + (document.body.classList.contains("browse-mode") ? "browse" : "studio");
-      // 矿物名头 → 矿物页
+      // 矿物名头 → 矿物档案
       let head = null;
       for (const c of grid) if (c.className === "bhead") { head = c; break; }
       head.onclick();
       const page = mineral().id + " @" + location.hash
-        + " mode=" + (document.body.classList.contains("museum-mode") ? "museum" : "?");
+        + " mode=" + (document.body.classList.contains("minerals-mode") ? "minerals" : "?");
       return { opened, page };
     })())`);
     const o = JSON.parse(r);
-    return o.opened.indexOf("studio") > 0 && o.page.indexOf("museum") > 0;
+    return o.opened.indexOf("#/forms/") > 0 && o.opened.indexOf("studio") > 0 && o.page.indexOf("#/minerals/") > 0 && o.page.indexOf("mode=minerals") > 0;
   })(), r2info());
   check("标本页退出重置：#/studio 回来=该矿物默认晶体台（第一外形+空组合+影棚底，无残留）", (() => {
     const r = run(`JSON.stringify((() => {
@@ -2055,7 +2055,7 @@ const glLastOptsOk = (glw, vw, vh) => {
   const twinO = JSON.parse(run(`JSON.stringify((() => {
       const out = {};
       // 萤石 · 尖晶石律：进页 → 点习性按钮 → 点第 3 步（切转视图）
-      location.hash = "#/m/fluorite"; applyRoute();
+      location.hash = "#/specimens/fluorite"; applyRoute();
       [...document.getElementById("mrHabits").children].find(b => b.textContent === "尖晶石律双晶").onclick();
       out.fDemo = document.getElementById("twinDemoBox").style.display !== "none";
       out.fNames = [...document.getElementById("twinStepBtns").children].map(b => b.textContent);
@@ -2064,7 +2064,7 @@ const glLastOptsOk = (glw, vw, vh) => {
       out.fCap = document.getElementById("twinCaption").textContent;
       out.fStep = state.twinStep;
       // 黄铁矿 · 铁十字：字幕是黄铁矿自己的文案
-      location.hash = "#/m/pyrite"; applyRoute();
+      location.hash = "#/specimens/pyrite"; applyRoute();
       [...document.getElementById("mrHabits").children].find(b => b.textContent === "铁十字双晶").onclick();
       out.pNames = [...document.getElementById("twinStepBtns").children].map(b => b.textContent);
       const pb = [...document.getElementById("twinStepBtns").children];
@@ -2369,21 +2369,24 @@ const secsIn = (panel) => {
 };
 const popFors = [...html.matchAll(/<div class="pop" data-for="([a-z]+)"/g)].map(x => x[1]);
 check("顶部图标按钮共 4 个：视角 / 操作 / 导出 / 数据", popFors.length === 4 && ["view", "input", "export", "data"].every(k => popFors.includes(k)), `pops=${popFors.join(",")}`);
-check("左侧是「选择」（晶系/矿物/认识它/外形/单形/组），右侧是「微调」（颜色/质感/内含物/光照/显示）——场景节已随两页分工移到标本页", (() => {
+check("左侧是「选择」（晶系/矿物/外形/单形/组），右侧是「微调」（染色/质感/内含物/场景/光照/显示）——晶形台也有场景节；「认识它」在矿物档案", (() => {
   const left = secsIn("left"), right = secsIn("right");
-  const wantL = ["sys", "min", "about", "hab", "frm", "group"];
-  const wantR = ["color", "luster", "incl", "light", "display"];
+  const wantL = ["sys", "min", "hab", "frm", "group"];
+  const wantR = ["color", "luster", "incl", "scene", "light", "display"];
   return wantL.every(k => left.includes(k)) && wantR.every(k => right.includes(k))
-    && left.length === 6 && right.length === 5 && !left.includes("scene");
+    && left.length === 5 && right.length === 6 && !left.includes("scene") && !left.includes("about");
 })(), `L=${secsIn("left").join(",")} R=${secsIn("right").join(",")}`);
 check("视角/操作/导出/数据已从两侧面板搬到顶部浮出（不重复）", (() => {
   const inPanels = [...secsIn("left"), ...secsIn("right")];
   return !["view", "input", "export", "data"].some(k => inPanels.includes(k));
 })());
-check("两页分工：晶体台无场景选择（场景节/optRest 从 HTML 退役），标本页展柜栏承载场景/灯组/转台", (() => {
+check("两页分工：晶形台场景节用新控件（旧 bgs/bases/optRest 不复活），标本页展柜栏场景/灯组/转台原样保留", (() => {
   const gone = ["bgs", "bases", "onTable", "tableHint", "bgHint", "optRest"].every(id => html.indexOf(`id="${id}"`) < 0);
   const rig = ["mRig", "mrScenes", "mrRigs", "mrTurn", "mrRest", "mrAlpha"].every(id => html.indexOf(`id="${id}"`) > 0);
-  return gone && rig;
+  const studio = ["stScenes", "stRigs", "stOn0", "stOn1", "stOn2", "stOn3", "stLamp", "stAz", "stAzVal", "stEl", "stElVal",
+                  "stDist", "stDistVal", "stAmb", "stAmbVal", "stShadow", "stRefl", "stPedSize", "stPedVal", "stRest", "stBack", "stHint"]
+    .every(id => html.indexOf(`id="${id}"`) > 0);
+  return gone && rig && studio;
 })(), `残留=${["bgs","bases","onTable","tableHint","bgHint","optRest"].filter(id => html.indexOf(`id="${id}"`) >= 0).join(",")}`);
 check("顶栏是细条（42px 行高，不抢戏）", /grid-template-rows:\s*42px\s+1fr/.test(html) && /\.topbar\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/.test(html));
 check("三套主题变量都定义（dark / light / auto）", (() => {
@@ -2436,20 +2439,27 @@ check("JS 里 getElementById 的每个 id 在 HTML 里都真实存在（防搬�
 
 // ── 第十一轮：矿物科普（认识它） + 新矿物/新光源 ──
 const pInfo = () => { const s = run(`selectMineral("pyrite"); syncPanels(); const t = mineral().pointGroup + " " + mineral().luster + " " + habit().forms.map(f=>f.faces).join("/"); selectMineral("fluorite"); syncPanels(); t`); return s; };
-check("「认识它」面板存在且放在矿物旁（左栏，与「数据」分开）", (() => {
+check("晶形台左栏：原「认识它」折叠段已移除（科普移入矿物档案），矿物列表下方为「矿物档案 ›」入口（wbProfile）", (() => {
+  const left = html.match(/<aside class="panel left">([\s\S]*?)<\/aside>/)?.[1] || "";
   const secs = [...html.matchAll(/<div class="sec" data-sec="([a-z]+)">/g)].map(x => x[1]);
-  return secs.includes("about") && secs.indexOf("about") === secs.indexOf("min") + 1;
-})(), `左栏顺序=${[...html.matchAll(/<div class="sec" data-sec="([a-z]+)">/g)].map(x => x[1]).slice(0, 7).join(",")}`);
+  return !secs.includes("about") && left.indexOf('data-sec="about"') < 0 && html.indexOf('id="aboutZh"') < 0
+    && /<button class="wbentry" id="wbProfile" type="button"[^>]*>矿物档案 ›<small id="wbProfileSub"><\/small><\/button>/.test(left)
+    && left.indexOf('id="wbProfile"') > left.indexOf('data-sec="min"')
+    && left.indexOf('id="wbProfile"') < left.indexOf('data-sec="hab"');
+})(), `左栏 sec=${secsIn("left").join(",")}`);
 check("18 种矿物每种都有 about 四段科普（zh/where/hard/spot）", (() => {
   const bad = run(`DATA.minerals.filter(m => !m.about || !m.about.zh || !m.about.where || !m.about.hard || !m.about.spot).map(m => m.id)`);
   return bad.length === 0 && run(`DATA.minerals.length`) === 18;
 })(), `缺=${run(`DATA.minerals.filter(m => !m.about || !m.about.zh || !m.about.where || !m.about.hard || !m.about.spot).map(m => m.id).join(",")`)}`);
-check("renderAbout() 被 syncPanels() 调用（换矿物时刷新）", /renderAbout\(\);\s*\/\/[^\n]*认识它/.test(html) && /function renderAbout\(\)/.test(html));
-check("导出默认带「认识它」，且换矿物后内容跟着变", (() => {
-  const a = run(`selectMineral("diamond"); syncPanels(); document.getElementById("aboutZh").textContent`);
-  const b = run(`selectMineral("gypsum"); syncPanels(); document.getElementById("aboutZh").textContent`);
-  return !!a && !!b && a !== b && run(`state.exp.fields.about`) !== undefined;
-})());
+check("renderAbout 随「认识它」退役（左栏不再有 DOM 科普块；syncPanels 改为刷新「矿物档案 ›」副标）", (() => {
+  const sub = run(`selectMineral("pyrite"); syncPanels(); document.getElementById("wbProfileSub").textContent`);
+  return !/renderAbout/.test(html) && /wbProfileSub/.test(html) && sub === "黄铁矿 · Pyrite";
+})(), `wbProfileSub=${run(`document.getElementById("wbProfileSub").textContent`)}`);
+check("导出默认带「认识它」，且换矿物后科普文本跟着数据走", (() => {
+  const a = run(`selectMineral("diamond"); syncPanels(); mineral().about.zh`);
+  const b = run(`selectMineral("gypsum"); syncPanels(); mineral().about.zh`);
+  return !!a && !!b && a !== b && run(`state.exp.fields.about`) === true;
+})(), `aboutDiamond=${String(run(`DATA.minerals.find(m=>m.id==="diamond").about.zh`)).slice(0, 16)}`);
 check("新矿物：黄铁矿 m-3（偏形，五角十二面体 12 面）/ 钻石 adamantine / 黄玉 斜方", (() => {
   const p = run(`selectMineral("pyrite"); syncPanels(); [mineral().pointGroup, mineral().luster, mineral().habits.map(h=>h.forms.map(f=>f.faces).join("/")).join(",")]`);
   const d = run(`selectMineral("diamond"); syncPanels(); [mineral().luster, mineral().habits.map(h=>h.forms.map(f=>f.faces).join("/")).join(",")]`);
@@ -2639,7 +2649,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
   const ENTER = `location.hash = "#/m/pyrite/navajun"; applyRoute(); state.turntable = false;`;
 
   // ── ① 世界系灯位 ──
-  run(`location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false;`);
+  run(`location.hash = "#/specimens/pyrite"; applyRoute(); state.turntable = false;`);
   {
     const r = J(`(() => { location.hash = "#/m/pyrite/navajun"; applyRoute(); const t = state.turntable; state.turntable = false;
       return { turn: t, zoom: state.zoom, zb: state.zoomBase, mw: !!MW, n: MW ? MW.dirs.length : 0, user: MW ? MW.user.length : 0,
@@ -2723,6 +2733,119 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
     check("出矿物页：世界系灯位清空（灯回到相机上）", inPage === true && out === null && run(`!!MW`) === true, "");
   }
 
+  // ── ①b 晶形台「场景」节：把标本展柜那套环境配置接回晶形台（同一份 state、同一条渲染管线） ──
+  {
+    let r = null, err = "";
+    try {
+      r = J(`(() => {
+        location.hash = "#/forms/fluorite/cube"; applyRoute();
+        state.museLampSel = 0;
+        const out = { mode: currentMode(), bg: state.bg, onTable: state.onTable, mw: !!MW,
+          envDisp: document.getElementById("stEnv").style.display,
+          names: [...document.getElementById("stScenes").children].map(b => b.textContent),
+          hint0: document.getElementById("stHint").textContent.length > 0 };
+        const B = (zh) => [...document.getElementById("stScenes").children].find(b => b.textContent === zh);
+        B("木质展台").onclick();
+        const R = qToMat(state.quat); let worst = 0;
+        for (let i = 0; i < 3; i++) { const v = mv(R, MW.dirs[i]); for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(LIGHTS[i].dir[k] - v[k])); }
+        out.wood = { bg: state.bg, onTable: state.onTable, mw: !!MW, nd: MW ? MW.dirs.length : 0, nUser: MW ? MW.user.length : 0,
+          envDisp: document.getElementById("stEnv").style.display, active: scene3dActive({}), ped: isPedScene(), restAct: restActive(),
+          envK: envK(), rig: !!scRigFor(glLastProject, sceneList(state.bg)), worst,
+          azDis: document.getElementById("lightAz").disabled, elDis: document.getElementById("lightEl").disabled, lmDis: document.getElementById("optLMove").disabled,
+          restDis: document.getElementById("stRest").disabled, backDis: document.getElementById("stBack").disabled };
+        const az = document.getElementById("stAz"); az.value = "66"; az.oninput();
+        out.az = museDirAngles(MW.dirs[MUSE_LAMPS[0]]);
+        const amb = document.getElementById("stAmb"); amb.value = "160"; amb.oninput();
+        out.amb = { g: state.envGain, k: envK(), txt: document.getElementById("stAmbVal").textContent };
+        const dist = document.getElementById("stDist"); dist.value = "95"; dist.oninput();
+        out.dist = state.lampDistCM;
+        const sh = document.getElementById("stShadow"); sh.checked = false; sh.onchange();
+        const rf = document.getElementById("stRefl"); rf.checked = false; rf.onchange();
+        out.sw = { shadow: state.museShadow, refl: state.museRefl };
+        const on0 = document.getElementById("stOn0"); on0.checked = false; on0.onchange();
+        out.off0 = { on: state.lampOn[0], inten: LIGHTS[MUSE_LAMPS[0]].inten };
+        on0.checked = true; on0.onchange();
+        out.on0 = { on: state.lampOn[0], inten: LIGHTS[MUSE_LAMPS[0]].inten };
+        const ped = document.getElementById("stPedSize"); ped.value = "150"; ped.oninput();
+        out.ped = { s: state.pedScale, txt: document.getElementById("stPedVal").textContent };
+        const bk = document.getElementById("stBack"); bk.checked = true; bk.onchange();
+        out.back = state.backboard;
+        const rs = document.getElementById("stRest"); rs.checked = false; rs.onchange();
+        out.rest = state.restPose;
+        B("全黑悬浮").onclick();
+        out.black = { bg: state.bg, onTable: state.onTable, mw: !!MW, restDis: document.getElementById("stRest").disabled, backDis: document.getElementById("stBack").disabled, ped: isPedScene() };
+        B("空白影棚").onclick();
+        out.void = { bg: state.bg, onTable: state.onTable, mw: MW === null, active: scene3dActive({}), envK: envK(),
+          azDis: document.getElementById("lightAz").disabled, lmDis: document.getElementById("optLMove").disabled,
+          envDisp: document.getElementById("stEnv").style.display };
+        return out;
+      })()`);
+    } catch (e) { err = String(e && e.stack || e); }
+    run(`state.envGain = 1; state.lampDistCM = 70; state.pedScale = 1; state.museShadow = true; state.museRefl = true; state.restPose = true; state.backboard = false; state.lampOn = [true, true, true, true]; state.lampKeep = [0, 0, 0, 0]; state.museLampSel = 0;`);
+    const w = r && r.wood, bl = r && r.black, vd = r && r.void;
+    const ok = !err && r.mode === "studio" && r.bg === "void" && r.onTable === false && r.mw === false && r.envDisp === "none" && r.hint0
+      && r.names.join() === "空白影棚,全黑悬浮,木质展台,白色展台,玻璃展台"
+      && w && w.bg === "wood" && w.onTable === true && w.mw && w.nd === 6 && w.nUser === 6 && w.envDisp === "" && w.active === true && w.ped === true
+      && w.restAct === true && w.envK === 1 && w.rig === true && w.worst < 1e-9 && w.azDis === true && w.elDis === true && w.lmDis === true && w.restDis === false && w.backDis === false
+      && r.az.az === 66 && Math.abs(r.amb.g - 1.6) < 1e-9 && r.amb.k === 1.6 && r.amb.txt === "160%" && r.dist === 95
+      && r.sw.shadow === false && r.sw.refl === false && r.off0.on === false && r.off0.inten === 0 && r.on0.on === true && r.on0.inten > 0
+      && Math.abs(r.ped.s - 1.5) < 1e-9 && r.ped.txt === "150%" && r.back === true && r.rest === false
+      && bl && bl.bg === "black" && bl.onTable === true && bl.mw === true && bl.restDis === true && bl.backDis === true && bl.ped === false
+      && vd && vd.bg === "void" && vd.onTable === false && vd.mw === true && vd.active === false && vd.envK === 1 && vd.azDis === false && vd.lmDis === false && vd.envDisp === "none";
+    check("晶形台「场景」节：5 个背景按钮（空白影棚 + 展馆四场景）+ 展馆控制台在 HTML 里逐个操作有效——木台=世界系射灯（灯向随转动保持）/展台/自然摆放/打灯写世界系/环境亮度/灯距/投影倒影/射灯开关/台面尺寸/背板；黑台无台禁背板；空白影棚清 MW 并解禁影棚灯", ok, err || JSON.stringify(r));
+  }
+  {
+    let r = null, err = "";
+    try {
+      r = J(`(() => {
+        location.hash = "#/forms/fluorite/cube"; applyRoute();
+        state.museLampSel = 0;
+        const B = (zh) => [...document.getElementById("stScenes").children].find(b => b.textContent === zh);
+        B("玻璃展台").onclick();
+        const amb = document.getElementById("stAmb"); amb.value = "140"; amb.oninput();
+        const dist = document.getElementById("stDist"); dist.value = "90"; dist.oninput();
+        const ped = document.getElementById("stPedSize"); ped.value = "130"; ped.oninput();
+        const bk = document.getElementById("stBack"); bk.checked = true; bk.onchange();
+        const inGlass = { bg: state.bg, mw: !!MW, onTable: state.onTable, envGain: state.envGain, envK: envK(), back: state.backboard, ped: state.pedScale };
+        location.hash = "#/minerals"; applyRoute();
+        location.hash = "#/forms/fluorite/cube"; applyRoute();
+        const back = { mode: currentMode(), bg: state.bg, mw: !!MW, onTable: state.onTable, envK: envK(), active: scene3dActive({}), ped: isPedScene(), envDisp: document.getElementById("stEnv").style.display };
+        location.hash = "#/specimens/quartz/veracruz"; applyRoute(); state.turntable = false;
+        const mus = { mode: currentMode(), mw: !!MW, envGain: state.envGain, pedScale: state.pedScale, lampDistCM: state.lampDistCM,
+          museShadow: state.museShadow, museRefl: state.museRefl, backboard: state.backboard, lampOn: state.lampOn.slice() };
+        location.hash = "#/studio"; applyRoute();
+        const out = { mode: currentMode(), bg: state.bg, onTable: state.onTable, mwNull: MW === null, envGain: state.envGain, pedScale: state.pedScale, lampDistCM: state.lampDistCM,
+          museShadow: state.museShadow, museRefl: state.museRefl, backboard: state.backboard, lampOn: state.lampOn.slice(), envK: envK(), envDisp: document.getElementById("stEnv").style.display };
+        return { inGlass, back, mus, out };
+      })()`);
+    } catch (e) { err = String(e && e.stack || e); }
+    run(ENTER);
+    const g = r && r.inGlass, b = r && r.back, m = r && r.mus, o = r && r.out;
+    const ok = !err && g && g.bg === "glass" && g.mw === true && g.onTable === true && Math.abs(g.envGain - 1.4) < 1e-9 && g.envK === 1.4 && g.back === true && Math.abs(g.ped - 1.3) < 1e-9
+      && b && b.mode === "studio" && b.bg === "glass" && b.mw === true && b.onTable === true && Math.abs(b.envK - 1.4) < 1e-9 && b.active === true && b.ped === true && b.envDisp === ""
+      && m && m.mode === "museum" && m.mw === true && m.envGain === 1 && m.pedScale === 1 && m.lampDistCM === 70 && m.museShadow === true && m.museRefl === true && m.backboard === false
+      && m.lampOn.length === 4 && m.lampOn.every(x => x === true)
+      && o && o.mode === "studio" && o.bg === "void" && o.onTable === false && o.mwNull === true && o.envGain === 1 && o.pedScale === 1 && o.lampDistCM === 70
+      && o.museShadow === true && o.museRefl === true && o.backboard === false && o.lampOn.every(x => x === true) && o.envK === 1 && o.envDisp === "none";
+    check("晶形台展馆场景跨页签保留（离开再回晶形台自动重建世界系灯位与展台），进标本展柜从默认起（晶形台的亮度/射灯/展台设置不泄漏），回晶形台 resetStudio 归零回空白影棚", ok, err || JSON.stringify(r));
+  }
+  {
+    let r = null, err = "";
+    try {
+      run(`location.hash = "#/forms/fluorite/cube"; applyRoute(); state.museLampSel = 0;`);
+      run(`[...document.getElementById("stScenes").children].find(b => b.textContent === "白色展台").onclick();`);
+      const f = frame(``);
+      const matW = Number(run(`PED_LOOKS.white.mat`));
+      const pedDraw = f.find(d => !d.off && d.kind === "scene" && d.uMat === matW);
+      const crys = f.filter(d => !d.off && d.kind === "crystal").length;
+      const rigU = J(`(() => { const rig = scRigFor(glLastProject, sceneList(state.bg)); return rig ? { lamps: rig.lampPv.length, lvp: rig.lvp ? rig.lvp.length : 0, lw: rig.Lw.length } : null; })()`);
+      r = { matW, ped: !!pedDraw, crys, rigU };
+      run(`[...document.getElementById("stScenes").children].find(b => b.textContent === "空白影棚").onclick();`);
+    } catch (e) { err = String(e && e.stack || e); }
+    run(ENTER);
+    check("晶形台白色展台走与标本展柜同一条 GL 渲染路径：主通道真实画展台（uMat=白台材质）+ 晶体，世界系光位 4 个灯位 / 16 元光空间矩阵", !err && r && r.ped && r.crys >= 1 && r.rigU && r.rigU.lamps === 4 && r.rigU.lvp === 16 && r.rigU.lw === 4, err || JSON.stringify(r));
+  }
+
   // ── ② GL 调用序列：预通道与各开关量 ──
   run(`state.museShadow = true; state.museRefl = true; state.backboard = false; state.lightVis = true; state.groupYaw = 0;`);
   {
@@ -2762,7 +2885,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
   }
   {
     // 全黑悬浮视图没有台面、没有射灯（rig = null），所以用展台场景：此时阴影图里只有主晶体这一颗
-    run(`location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false; state.bg = "glass"; state.base = "none"; state.groupYaw = 0.8;`);
+    run(`location.hash = "#/specimens/pyrite"; applyRoute(); state.turntable = false; state.bg = "glass"; state.base = "none"; state.groupYaw = 0.8;`);
     const f = frame(``);
     run(`state.groupYaw = 0;`);
     const sh = f.filter(d => d.off && d.kind === "shadow");
@@ -3077,7 +3200,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
 
   // ③ 倒影预通道：镜像必须作用在**模型系**上（uRot = R·S·RyG·Ry），主通道深度范围必须恢复
   {
-    run(`location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false; state.bg = "glass"; state.base = "matrix"; state.extras = [];`);
+    run(`location.hash = "#/specimens/pyrite"; applyRoute(); state.turntable = false; state.bg = "glass"; state.base = "matrix"; state.extras = [];`);
     run(`(() => { const e = mkExtra("quartz"); e.habitId = "prismatic"; e.mask = 7; e.pos = [0.9, 0, 0.3]; e.scale = 0.7; e.yaw = 0.6; state.extras.push(e); state.groupYaw = 0.8; })()`);
     const f = frame(``);
     const refl = f.filter(d => d.off && d.kind === "crystal"), mainP = f.filter(d => !d.off && d.kind === "crystal");
@@ -3334,7 +3457,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
 
   // ⑬ 转台 + 光源绕行同时开时一帧只画一次
   {
-    run(`location.hash = "#/m/pyrite"; applyRoute();`);
+    run(`location.hash = "#/specimens/pyrite"; applyRoute();`);
     const r = J(`(() => {
       const keep = { spin: state.spin, turn: state.turntable, lm: state.lightMove, q: state.quat.slice() };
       let n = 0; const orig = draw;
@@ -3406,7 +3529,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
   const pickHabit = (kw) => run(`(() => { const c = document.getElementById("mrHabits").children;
     const i = c.map(x => x.textContent).findIndex(t => t.includes("${kw}")); if (i < 0) throw new Error("展柜栏没有「${kw}」");
     c[i].onclick(); })()`);
-  const page = (mi) => run(`location.hash = "#/m/${mi}"; applyRoute();`);
+  const page = (mi) => run(`location.hash = "#/specimens/${mi}"; applyRoute();`);
 
   // ① 展台上每个双晶都是双晶本体：两个个体的面都在，演示没被自动进入，矿物自己的通透度没被覆盖
   {
@@ -3731,7 +3854,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
       selectMineral("beryl");
       out.plain = { habit: state.habitId, uni: state.uniform, def: mineral().defColor };
       // 卡片墙：点晶体卡直接带变种色
-      location.hash = "#/browse"; applyRoute();
+      location.hash = "#/forms"; applyRoute();
       let card = null;
       for (const c of document.getElementById("browseGrid").children)
         if (c.className === "bcard" && c.title && c.title.indexOf("绿柱石 · 祖母绿型") >= 0) card = c;
@@ -3744,7 +3867,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
       paintFaces2D = orig;
       out.thumb = { seen, want: "#1e9b62" };
       // 展台：习性选择器换外形同样换色
-      location.hash = "#/m/beryl"; applyRoute();
+      location.hash = "#/specimens/beryl"; applyRoute();
       const mb = [...document.getElementById("mrHabits").children].find(b => b.textContent === "摩根石型（板状）");
       if (mb) { mb.onclick(); out.museum = { habit: state.habitId, uni: state.uniform, cm: state.colorMode }; }
       // 附加晶体：变种外形带自己的颜色
@@ -4208,7 +4331,7 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
 
   // ── ⑤ 晶体接展馆射灯：晶体程序 / 阴影通道 / 台面程序用的是同一组变换、同一盏灯、同一张阴影图 ──
   {
-    const f = frame(`(() => { location.hash = "#/m/pyrite"; applyRoute(); state.turntable = false; state.bg = "wood"; state.base = "none"; state.backboard = false;
+    const f = frame(`(() => { location.hash = "#/specimens/pyrite"; applyRoute(); state.turntable = false; state.bg = "wood"; state.base = "none"; state.backboard = false;
       state.museShadow = true; state.museRefl = true;
       state.extras = []; const e = mkExtra("quartz"); e.habitId = "prismatic"; e.mask = 7; e.pos = [0.9, 0, 0.3]; e.scale = 0.7; e.yaw = 0.6; state.extras.push(e); state.groupYaw = 0.8; rebuildGeometry(); draw(); })()`);
     const sh = f.filter(d => d.off && d.kind === "shadow"), cr = f.filter(d => !d.off && d.kind === "crystal");
@@ -4883,6 +5006,641 @@ check("光源绕行不把 state.lightAz 当基数（基点单独存 lightBase）
       JSON.stringify(colK));
   }
   run(`location.hash = "#/studio"; applyRoute();`);
+}
+
+/* ── §61 三栏目骨架与路由（阶段一）──────────────────────────────── */
+{
+  const hardOf = (m) => String((m.about || {}).hard || "").split("（")[0];
+  const h0Of = (m) => (m.coverHabit && m.habits.find(h => h.id === m.coverHabit)) || m.habits[0];
+  const F = MINERALS.find(x => x.id === "fluorite");
+  const D = MINERALS.find(x => x.id === "diamond");
+  const B = MINERALS.find(x => x.id === "beryl");
+  const KL = B.localities.find(l => l.id === "kashmir");
+  const KH = B.habits.find(x => x.id === KL.habitId) || B.habits[0];
+
+  // 1. 静态骨架
+  const tabsM = html.match(/<nav class="tb-pages" id="tbPages">([\s\S]*?)<\/nav>/);
+  const tabs = tabsM ? [...tabsM[1].matchAll(/data-page="([a-z]+)">([^<]+)<\/button>/g)].map(x => [x[1], x[2]]) : [];
+  check("顶栏三栏目页签：矿物一览 / 晶形一览 / 标本一览（data-page 顺序对应），工具组 4 个图标仍在",
+    tabs.length === 3 && tabs[0][0] === "minerals" && tabs[0][1] === "矿物一览"
+    && tabs[1][0] === "forms" && tabs[1][1] === "晶形一览"
+    && tabs[2][0] === "specimens" && tabs[2][1] === "标本一览"
+    && (html.match(/<nav class="tb-tools" id="tbTools">([\s\S]*?)<\/nav>/)?.[1].match(/class="tbtn"/g) || []).length === 4,
+    `tabs=${tabs.map(x => x.join(":")).join(",")}`);
+  check("三栏目骨架 CSS：矿物一览藏工具组、三套卡片墙共用覆盖层、bcard 卡片样式补齐、页签不换行、矿物档案两栏→窄屏单栏、375px 顶栏收紧、抽屉钮只在造型台/展柜出现",
+    /body\.minerals-mode #tbTools\{display:none\}/.test(html)
+    && /#browse, #mineralView, #specimenView\{position:absolute/.test(html)
+    && /\.gcard, \.bcard\{all:unset;cursor:pointer/.test(html)
+    && /\.ptab\{[^}]*white-space:nowrap/.test(html)
+    && /\.mpgrid\{display:grid;grid-template-columns:minmax\(220px,320px\) minmax\(0,1fr\)/.test(html)
+    && /@media \(max-width:480px\)\{[\s\S]*?\.tb-brand\{display:none\}[\s\S]*?\.ptab\{padding:4px 5px;font-size:11\.5px\}/.test(html)
+    && /\.mpgrid\{grid-template-columns:1fr\}/.test(html)
+    && /body:not\(\.museum-mode\):not\(\.browse-mode\):not\(\.minerals-mode\):not\(\.specimens-mode\) #mobFabL/.test(html));
+  check("页签与返回按钮绑定：三页签点击分别进 #/minerals / #/forms / #/specimens；矿物档案「← 矿物一览」回 #/minerals",
+    html.indexOf('document.querySelectorAll("#tbPages .ptab")') > 0
+    && html.indexOf('p === "minerals" ? "#/minerals" : p === "forms" ? "#/forms" : "#/specimens"') > 0
+    && /getElementById\("mpBack"\)[\s\S]{0,160}location\.hash = "#\/minerals"; applyRoute\(\);/.test(html));
+
+  // 2. 空 hash → 默认首页：矿物一览
+  run(`location.hash = ""; applyRoute();`);
+  const home = JSON.parse(run(`JSON.stringify((() => {
+    const cards = document.getElementById("minGrid").children;
+    let thumbs = 0, photos = 0, credits = 0, badges = 0, dataSrc = 0, withLoc = 0, prep = 0, fluoriteInfo = "";
+    for (const c of cards) {
+      if (c.className !== "gcard mcard") continue;
+      const t = c.children[0];
+      if (t && t.children[0]) thumbs++;
+      if (t && t.children[0] && t.children[0].tag === "img") {
+        photos++;
+        if (String(t.children[0].src || "").indexOf("data:image/jpeg;base64,") === 0) dataSrc++;
+      }
+      for (const x of (t ? t.children : [])) if (String(x.className || "").indexOf("gbadge") === 0) badges++;
+      const info = c.children[1] ? c.children[1].innerHTML : "";
+      if (info.indexOf("件标本") >= 0) withLoc++;
+      if (info.indexOf("标本筹备中") >= 0) prep++;
+      if (info.indexOf("© ") >= 0) credits++;
+      if (info.indexOf("萤石") >= 0) fluoriteInfo = info;
+    }
+    const vis = ["mineralView", "browse", "museum", "specimenView"].filter(id => document.getElementById(id).style.display !== "none");
+    return { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      n: cards.length, thumbs, photos, dataSrc, credits, badges, withLoc, prep, vis, fluoriteInfo,
+      listDisp: document.getElementById("minListWrap").style.display,
+      profDisp: document.getElementById("minProfile").style.display };
+  })())`));
+  check("默认路由：空 hash → #/minerals 矿物一览（minerals-mode，仅 mineralView 显示，页签 minerals）；18 张矿物卡 = 4 家有标本 + 14 家筹备中，18 张实拍封面 <img>（data:image/jpeg;base64）+ 18 条 © 署名，无「示意渲染」角标",
+    home.hash === "#/minerals" && home.mode === "minerals" && home.ptab === "minerals"
+    && home.vis.length === 1 && home.vis[0] === "mineralView"
+    && home.n === 18 && home.thumbs === 18 && home.photos === 18 && home.dataSrc === 18 && home.credits === 18 && home.badges === 0
+    && home.withLoc === 4 && home.prep === 14
+    && home.listDisp === "" && home.profDisp === "none",
+    JSON.stringify({ hash: home.hash, mode: home.mode, n: home.n, thumbs: home.thumbs, photos: home.photos, credits: home.credits, badges: home.badges, withLoc: home.withLoc, prep: home.prep }));
+  check("矿物卡文案：萤石卡含 中文名 / 英文名 / 化学式 / 硬度 / N 种晶形 / 标本件数 / © 署名与许可",
+    home.fluoriteInfo.indexOf("萤石") >= 0 && home.fluoriteInfo.indexOf(F.en) >= 0
+    && home.fluoriteInfo.indexOf(F.formula) >= 0 && home.fluoriteInfo.indexOf("硬度 " + hardOf(F)) >= 0
+    && home.fluoriteInfo.indexOf(F.habits.length + " 种晶形") >= 0 && home.fluoriteInfo.indexOf("2 件标本") >= 0
+    && home.fluoriteInfo.indexOf("© " + F.photo.credit + " · " + F.photo.license) >= 0,
+    home.fluoriteInfo);
+
+  // 3. 点矿物卡 → 矿物档案
+  const prof = JSON.parse(run(`JSON.stringify((() => {
+    const cards = document.getElementById("minGrid").children;
+    let card = null;
+    for (const c of cards) if (c.title && c.title.indexOf("萤石") === 0) card = c;
+    if (!card) return { err: "no-fluorite-card" };
+    card.onclick();
+    const m = DATA.minerals.find(x => x.id === "fluorite");
+    const h0 = coverHabitOf(m);
+    const body = document.getElementById("mpBody");
+    const wrap = body.children[0], fig = wrap.children[0], info = wrap.children[1];
+    const fblk = body.children[1], sblk = body.children[2];
+    const fhead = fblk.children[0], fg = fblk.children[1];
+    const shead = sblk.children[0], sg = sblk.children[1];
+    const thumb = fig.children[0], img = thumb.children[0], cr = fig.children[2];
+    const l0 = m.localities[0];
+    const l0t = l0.title || l0.zh;
+    return {
+      hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      listDisp: document.getElementById("minListWrap").style.display,
+      profDisp: document.getElementById("minProfile").style.display,
+      title: document.getElementById("mpTitle").textContent,
+      expTitle: m.zh + " · " + m.en,
+      sub: document.getElementById("mpSub").textContent,
+      expSub: m.formula,
+      secN: [...info.children].filter(x => x.className === "mpsec").length,
+      secLabels: [...info.children].filter(x => x.className === "mpsec").map(x => x.children[0].textContent),
+      chips: info.children[1] && info.children[1].className === "mpchips" ? info.children[1].children.length : -1,
+      thumbCls: thumb.className, imgTag: img.tag, imgSrc: String(img.src || "").slice(0, 23), imgAlt: img.alt,
+      cap: fig.children[1].textContent, expCap: m.photo.caption,
+      credTxt: cr.textContent, credCls: cr.className,
+      credA: cr.children[0] && cr.children[0].tag, credHref: cr.children[0] && cr.children[0].href,
+      badgeN: thumb.children.filter(x => String(x.className || "").indexOf("gbadge") === 0).length,
+      nBlk: body.children.length,
+      fh4: fhead.children[0].textContent, expFh4: "晶形（" + m.habits.length + " 种）",
+      moreTxt: fhead.children[1].textContent, moreCls: fhead.children[1].className,
+      fCards: fg.children.length, fCardCls: fg.children[0].className, fCardTitle: fg.children[0].title,
+      fCardInfo: fg.children[0].children[1].innerHTML, fCardThumb: fg.children[0].children[0].children[0].tag,
+      fh0: m.habits[0], fhN: m.habits.length,
+      sh4: shead.children[0].textContent, expSh4: "标本（" + m.localities.length + " 件）",
+      sHeadKids: shead.children.length,
+      sCards: sg.children.length, sCardCls: sg.children[0].className, sCardTitle: sg.children[0].title,
+      sCardInfo: sg.children[0].children[1].innerHTML, sImgTag: sg.children[0].children[0].children[0].tag,
+      sImgSrc: String(sg.children[0].children[0].children[0].src || "").slice(0, 23),
+      l0t, l0style: l0.styleZh || l0.style || "",
+    };
+  })())`));
+  check("矿物档案 #/minerals/fluorite：mineralView 内切换（列表隐、档案显），标题/副标/实拍主图（<img> data URL + alt=图注 + © 署名 + Commons 链接，无角标）/5 枚标签/5 段文字不变/正文只含 主栏 + 晶形块 + 标本块 三块",
+    prof.hash === "#/minerals/fluorite" && prof.mode === "minerals" && prof.ptab === "minerals"
+    && prof.listDisp === "none" && prof.profDisp === ""
+    && prof.title === prof.expTitle && prof.sub.indexOf(prof.expSub) === 0
+    && prof.thumbCls === "gthumb mpthumb" && prof.imgTag === "img" && prof.imgSrc === "data:image/jpeg;base64," && prof.imgAlt === prof.expCap
+    && prof.cap === prof.expCap && prof.badgeN === 0
+    && prof.credCls === "mpcap mpcredit" && /^© /.test(prof.credTxt) && prof.credTxt.indexOf(F.photo.credit) > 0 && prof.credTxt.indexOf(F.photo.license) > 0
+    && prof.credA === "a" && prof.credHref === F.photo.url
+    && prof.chips === 5 && prof.secN === 5
+    && prof.secLabels.includes("它是什么") && prof.secLabels.includes("哪儿能见到") && prof.secLabels.includes("有多硬") && prof.secLabels.includes("怎么认")
+    && prof.nBlk === 3,
+    JSON.stringify({ title: prof.title, cap: prof.cap, cred: prof.credTxt, secLabels: prof.secLabels, nBlk: prof.nBlk }));
+  check("矿物档案内容块「晶形（N 种）」：块头 h4 +「在晶形一览里看 ›」（mpmore）；N 张外形小卡 = renderThumb 渲染缩略图 + 中文名 + 面数，指向具体外形（晶形台）",
+    prof.fh4 === prof.expFh4 && prof.moreTxt === "在晶形一览里看 ›" && prof.moreCls === "mpmore"
+    && prof.fCards === prof.fhN && prof.fCardCls === "gcard pcard" && prof.fCardThumb === "canvas"
+    && prof.fCardTitle.indexOf(F.zh + " · " + prof.fh0.zh) === 0
+    && prof.fCardInfo.indexOf("<b>" + prof.fh0.zh + "</b>") >= 0 && prof.fCardInfo.indexOf(prof.fh0.counts.f + " 面") >= 0,
+    JSON.stringify({ fh4: prof.fh4, more: prof.moreTxt, fCards: prof.fCards, info: prof.fCardInfo }));
+  check("矿物档案内容块「标本（M 件）」：块头 h4（无总览按钮）；M 张产地标本小卡 = 实拍 <img> 缩略图 + 标本名 + 样式 + © 署名（+ 参考照注记），指向具体标本（标本展柜）",
+    prof.sh4 === prof.expSh4 && prof.sHeadKids === 1
+    && prof.sCards === F.localities.length && prof.sCardCls === "gcard scard"
+    && prof.sImgTag === "img" && prof.sImgSrc === "data:image/jpeg;base64,"
+    && prof.sCardTitle.indexOf(prof.l0t + " — 进入标本展柜") === 0
+    && prof.sCardInfo.indexOf("<b>" + prof.l0t + "</b>") >= 0 && prof.sCardInfo.indexOf(prof.l0style) >= 0
+    && prof.sCardInfo.indexOf("© " + F.localities[0].photo.credit + " · " + F.localities[0].photo.license) >= 0
+    && prof.sCardInfo.indexOf(F.localities[0].photo.ref) >= 0,
+    JSON.stringify({ sh4: prof.sh4, sCards: prof.sCards, title: prof.sCardTitle, info: prof.sCardInfo }));
+  check("矿物档案旧按钮堆退役：无「看晶形 N 种 →」「打开代表晶体 →」「看标本 N 件 →」「代表晶体展台（3D）→」与旧「相关标本」行（mpacts/mplocs 从 HTML 与样式移除）",
+    html.indexOf("mpacts") < 0 && html.indexOf("mplocs") < 0 && html.indexOf("打开代表晶体（") < 0
+    && html.indexOf("代表晶体展台（3D）") < 0 && html.indexOf("看标本 ") < 0
+    && !/看晶形 \$\{m\.habits\.length\} 种/.test(html));
+
+  // 4. 档案上的卡片 / 块头入口逐个点击
+  const pact = JSON.parse(run(`JSON.stringify((() => {
+    const out = {};
+    const m = DATA.minerals.find(x => x.id === "fluorite");
+    // ① 晶形块头「在晶形一览里看 ›」→ 晶形一览（滚动焦点已消费）
+    document.getElementById("mpBody").children[1].children[0].children[1].onclick();
+    out.forms = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab, focus: formGalleryFocus };
+    location.hash = "#/minerals/fluorite"; applyRoute();
+    const fc = document.getElementById("mpBody").children[1].children[1].children;
+    // ② 外形小卡[0] → 晶形台深链（habits[0]）
+    fc[0].onclick();
+    out.h0 = { hash: location.hash, expHash: "#/forms/fluorite/" + m.habits[0].id, mode: currentMode(), ptab: document.body.dataset.ptab, mid: state.mineralId, hid: state.habitId, expHid: m.habits[0].id };
+    location.hash = "#/minerals/fluorite"; applyRoute();
+    const fc1 = document.getElementById("mpBody").children[1].children[1].children;
+    // ③ 外形小卡[1] → 晶形台深链（habits[1]）
+    fc1[1].onclick();
+    out.h1 = { hash: location.hash, expHash: "#/forms/fluorite/" + m.habits[1].id, mode: currentMode(), ptab: document.body.dataset.ptab, hid: state.habitId, expHid: m.habits[1].id };
+    location.hash = "#/minerals/fluorite"; applyRoute();
+    const sc = document.getElementById("mpBody").children[2].children[1].children;
+    // ④ 标本小卡[0] → 展柜（fluorite / localities[0]）
+    sc[0].onclick();
+    const l0 = m.localities[0];
+    out.loc0 = { hash: location.hash, expHash: "#/specimens/fluorite/" + l0.id, mode: currentMode(), ptab: document.body.dataset.ptab,
+      museum: state.museum, expLocId: l0.id, title: document.getElementById("mTitle").textContent,
+      expTitle: l0.title ? l0.title + " · " + m.zh : m.zh + " · " + l0.zh };
+    location.hash = "#/minerals/fluorite"; applyRoute();
+    const sc1 = document.getElementById("mpBody").children[2].children[1].children;
+    // ⑤ 标本小卡[1] → 展柜（fluorite / localities[1]）
+    sc1[1].onclick();
+    out.loc1 = { hash: location.hash, expHash: "#/specimens/fluorite/" + m.localities[1].id, mode: currentMode(), museum: state.museum, expLocId: m.localities[1].id };
+    location.hash = "#/minerals/fluorite"; applyRoute();
+    // ⑥ ← 矿物一览 返回列表
+    document.getElementById("mpBack").onclick();
+    out.back = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      listDisp: document.getElementById("minListWrap").style.display, profDisp: document.getElementById("minProfile").style.display };
+    return out;
+  })())`));
+  check("矿物档案入口全部指向具体对象：块头「在晶形一览里看」→#/forms（焦点已消费）；外形卡→#/forms/萤石/<外形> 晶形台（前两张分别 habits[0]/habits[1]）；标本卡→#/specimens/萤石/<产地> 展柜（两件分别 localities[0]/[1]，标题「矿 · 产地」）；← 矿物一览→回列表",
+    pact.forms.hash === "#/forms" && pact.forms.mode === "browse" && pact.forms.ptab === "forms" && pact.forms.focus === null
+    && pact.h0.hash === pact.h0.expHash && pact.h0.mode === "studio" && pact.h0.ptab === "forms" && pact.h0.mid === "fluorite" && pact.h0.hid === pact.h0.expHid
+    && pact.h1.hash === pact.h1.expHash && pact.h1.mode === "studio" && pact.h1.ptab === "forms" && pact.h1.hid === pact.h1.expHid && pact.h1.hid !== pact.h0.hid
+    && pact.loc0.hash === pact.loc0.expHash && pact.loc0.mode === "museum" && pact.loc0.ptab === "specimens"
+    && pact.loc0.museum && pact.loc0.museum.mineralId === "fluorite" && pact.loc0.museum.locId === pact.loc0.expLocId && pact.loc0.title === pact.loc0.expTitle
+    && pact.loc1.hash === pact.loc1.expHash && pact.loc1.mode === "museum" && pact.loc1.museum && pact.loc1.museum.locId === pact.loc1.expLocId && pact.loc1.expLocId !== pact.loc0.expLocId
+    && pact.back.hash === "#/minerals" && pact.back.mode === "minerals" && pact.back.ptab === "minerals"
+    && pact.back.listDisp === "" && pact.back.profDisp === "none",
+    JSON.stringify(pact));
+
+  // 5. 无真实标本的矿物档案（钻石）：晶形块照常 + 标本块「标本筹备中」
+  const dprof = JSON.parse(run(`JSON.stringify((() => {
+    location.hash = "#/minerals/diamond"; applyRoute();
+    const m = DATA.minerals.find(x => x.id === "diamond");
+    const body = document.getElementById("mpBody");
+    const fb = body.children[1], sb = body.children[2];
+    return { hash: location.hash, mode: currentMode(),
+      nBlk: body.children.length,
+      fCards: fb.children[1].children.length, expFCards: m.habits.length, fMore: fb.children[0].children[1].textContent,
+      sHead: sb.children[0].children[0].textContent, sKids: sb.children.length,
+      spCls: sb.children[1].className, spTxt: sb.children[1].textContent,
+      locN: (m.localities || []).length };
+  })())`));
+  check("无标本矿物档案（#/minerals/diamond）：晶形块照常（N 张外形小卡 + 块头总览链接），标本块显示「标本筹备中 — 暂无真实产地标本数据」且无卡片",
+    dprof.hash === "#/minerals/diamond" && dprof.mode === "minerals" && dprof.locN === 0 && dprof.nBlk === 3
+    && dprof.fCards === dprof.expFCards && dprof.fMore === "在晶形一览里看 ›"
+    && dprof.sHead === "标本（0 件）" && dprof.sKids === 2
+    && dprof.spCls === "mpnone" && dprof.spTxt === "标本筹备中 — 暂无真实产地标本数据",
+    JSON.stringify(dprof));
+
+  // 6. 旧链接重定向 + 非法路由兜底
+  const leg = JSON.parse(run(`JSON.stringify((() => {
+    location.hash = "#/studio"; applyRoute();
+    selectMineral("pyrite"); state.habitId = DATA.minerals.find(m => m.id === "pyrite").habits[1].id;
+    state.mask = defMask(habit()); rebuildGeometry(); syncPanels();
+    const keep = state.mineralId + "/" + state.habitId;
+    const out = {};
+    // 旧 #/studio → 归位到 #/forms/<矿>/<外形>，保留当前选择，不带模式类
+    location.hash = "#/studio"; applyRoute();
+    out.studio = { hash: location.hash, keep, mode: currentMode(), ptab: document.body.dataset.ptab, cur: state.mineralId + "/" + state.habitId };
+    // 旧 #/browse → 矿物一览
+    location.hash = "#/browse"; applyRoute();
+    out.browse = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab };
+    // 旧 #/m/<矿>/<产地> → #/specimens/<矿>/<产地>
+    location.hash = "#/m/pyrite/navajun"; applyRoute();
+    out.mloc = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab, museum: state.museum };
+    // 旧 #/m/<矿> → #/minerals/<矿>（矿物档案）
+    location.hash = "#/m/pyrite"; applyRoute();
+    out.mmin = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      title: document.getElementById("mpTitle").textContent,
+      expTitle: DATA.minerals.find(m => m.id === "pyrite").zh + " · " + DATA.minerals.find(m => m.id === "pyrite").en };
+    // 旧式 #mineral=<矿>&loc=<产地> → 展柜；#mineral=<矿> → 矿物档案
+    location.hash = "#mineral=quartz&loc=mango"; applyRoute();
+    out.hashLoc = { hash: location.hash, mode: currentMode(), museum: state.museum };
+    location.hash = "#mineral=quartz"; applyRoute();
+    out.hashMin = { hash: location.hash, mode: currentMode(), title: document.getElementById("mpTitle").textContent };
+    // 未知路由 / 非法矿物 → 矿物一览
+    location.hash = "#/nope/xyz"; applyRoute();
+    out.unknown = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab };
+    location.hash = "#/minerals/nosuch"; applyRoute();
+    out.badMin = { hash: location.hash, mode: currentMode() };
+    // #/forms/<矿>（缺外形）→ 第一外形；非法外形 → 第一外形
+    location.hash = "#/forms/quartz"; applyRoute();
+    out.minOnly = { hash: location.hash, mode: currentMode(), mid: state.mineralId, hid: state.habitId,
+      h0: DATA.minerals.find(m => m.id === "quartz").habits[0].id };
+    location.hash = "#/forms/beryl/nosuch-habit"; applyRoute();
+    out.badHabit = { hash: location.hash, mode: currentMode(), mid: state.mineralId, hid: state.habitId,
+      h0: DATA.minerals.find(m => m.id === "beryl").habits[0].id };
+    return out;
+  })())`));
+  check("旧链接重定向：#/studio→#/forms/<矿>/<外形>（保留选择）；#/browse→#/minerals；#/m/矿/产地→#/specimens/…；#/m/矿→#/minerals/矿；#mineral=&loc=→展柜，（无 loc）→矿物档案；未知→#/minerals",
+    leg.studio.hash === "#/forms/" + leg.studio.keep && leg.studio.hash.indexOf("pyrite/") > 0 && leg.studio.mode === "studio" && leg.studio.ptab === "forms" && leg.studio.cur === leg.studio.keep
+    && leg.browse.hash === "#/minerals" && leg.browse.mode === "minerals" && leg.browse.ptab === "minerals"
+    && leg.mloc.hash === "#/specimens/pyrite/navajun" && leg.mloc.mode === "museum" && leg.mloc.ptab === "specimens"
+    && leg.mloc.museum && leg.mloc.museum.mineralId === "pyrite" && leg.mloc.museum.locId === "navajun"
+    && leg.mmin.hash === "#/minerals/pyrite" && leg.mmin.mode === "minerals" && leg.mmin.ptab === "minerals" && leg.mmin.title === leg.mmin.expTitle
+    && leg.hashLoc.hash === "#/specimens/quartz/mango" && leg.hashLoc.mode === "museum" && leg.hashLoc.museum && leg.hashLoc.museum.locId === "mango"
+    && leg.hashMin.hash === "#/minerals/quartz" && leg.hashMin.mode === "minerals" && leg.hashMin.title.indexOf("石英") === 0
+    && leg.unknown.hash === "#/minerals" && leg.unknown.mode === "minerals" && leg.unknown.ptab === "minerals"
+    && leg.badMin.hash === "#/minerals" && leg.badMin.mode === "minerals"
+    && leg.minOnly.hash === "#/forms/quartz/" + leg.minOnly.h0 && leg.minOnly.mode === "studio" && leg.minOnly.mid === "quartz" && leg.minOnly.hid === leg.minOnly.h0
+    && leg.badHabit.hash === "#/forms/beryl/" + leg.badHabit.h0 && leg.badHabit.mode === "studio" && leg.badHabit.mid === "beryl" && leg.badHabit.hid === leg.badHabit.h0,
+    JSON.stringify({ studio: leg.studio.hash, browse: leg.browse.hash, mloc: leg.mloc.hash, mmin: leg.mmin.hash, hashLoc: leg.hashLoc.hash, hashMin: leg.hashMin.hash, unknown: leg.unknown.hash, badHabit: leg.badHabit.hash }));
+
+  // 7. 展柜 → 矿物一览 / 晶形一览：展柜状态清干净（museum/MW/组合/场景/转台）
+  const hyd = JSON.parse(run(`JSON.stringify((() => {
+    const out = {};
+    location.hash = "#/specimens/pyrite/navajun"; applyRoute();
+    out.mIn = { mode: currentMode(), extras: state.extras.length, base: state.base, mu: !!state.museum };
+    location.hash = "#/minerals"; applyRoute();
+    out.toMin = { mode: currentMode(), mu: state.museum, mw: MW === null, extras: state.extras.length, base: state.base, bg: state.bg, tt: state.turntable, ptab: document.body.dataset.ptab };
+    location.hash = "#/specimens/quartz/veracruz"; applyRoute();
+    out.mIn2 = { mode: currentMode(), mu: !!state.museum, loc: state.museum && state.museum.locId };
+    location.hash = "#/forms"; applyRoute();
+    out.toForms = { mode: currentMode(), mu: state.museum, mw: MW === null, extras: state.extras.length, base: state.base, bg: state.bg, tt: state.turntable, ptab: document.body.dataset.ptab };
+    return out;
+  })())`));
+  check("状态卫生：从展柜进矿物一览 / 晶形一览，state.museum / MW / 附加组合 / 场景 / 转台全部复位（bg=void、base=none）",
+    hyd.mIn.mode === "museum" && hyd.mIn.extras === 3 && hyd.mIn.base === "matrix" && hyd.mIn.mu === true
+    && hyd.toMin.mode === "minerals" && hyd.toMin.mu === null && hyd.toMin.mw === true && hyd.toMin.extras === 0
+    && hyd.toMin.base === "none" && hyd.toMin.bg === "void" && hyd.toMin.tt === false && hyd.toMin.ptab === "minerals"
+    && hyd.mIn2.mode === "museum" && hyd.mIn2.mu === true && hyd.mIn2.loc === "veracruz"
+    && hyd.toForms.mode === "browse" && hyd.toForms.mu === null && hyd.toForms.mw === true && hyd.toForms.extras === 0
+    && hyd.toForms.base === "none" && hyd.toForms.bg === "void" && hyd.toForms.tt === false && hyd.toForms.ptab === "forms",
+    JSON.stringify(hyd));
+
+  /* ── 第六十二轮：瑞士古坦嫩 Rufibach 裂隙烟晶（参考 Mindat photo-614443，Joe Budd）──
+     用户要求：找瑞士山区的烟晶标本（优先 Mindat 高水准照片）加进矿物展示台，强调烟晶是「淡黑色」。
+     ① 新产地 quartz/guttannen：淡烟褐 #b29e8d（不是墨黑 morion）+ tessin 习形主晶 + 浅灰白花岗岩母岩
+        （matrixCol 0.94/0.94/0.95）+ 12 颗 tessin 附加晶体，参考 14.5×11.3×7.0 cm、主晶 10 cm 的晶簇：
+        左侧一根大晶向外斜倚（yaw −24°）、最左小晶外倾；右侧两根近直立（scale 0.62/0.48）；
+        主晶前方两根中等晶向右斜倚（yaw 17°/18°）；最右两根向右外侧倾伏（yaw 52°/38°）；
+        底部三颗小晶补空。分前/中/后三层深度（4/4/4）错开根部。
+     ② 同矿附加晶体跟随主晶体「淡烟褐」uniform；sink=0.18、黑底展柜灯、transl 半透明。
+     ③ 标本卡：10 张卡里新增「瑞士 · 古坦嫩烟晶」卡，副标 10 件/4 种。
+     ④ 主晶 + 12 附加 = 13 颗、78 对两两 3D SAT 全部正间隙（≥ 0.02）。 */
+  {
+    const J = (code) => JSON.parse(run(`JSON.stringify(${code})`));
+    run(`location.hash = "#/specimens/quartz/guttannen"; applyRoute(); state.turntable = false;`);
+    const G = J(`(() => {
+      const md = DATA.minerals.find(m => m.id === "quartz");
+      const lc = md.localities.find(l => l.id === "guttannen");
+      const ex = lc.setup.extras || [];
+      const list = sceneList().filter(s => !s.main);
+      const layers = { front: 0, mid: 0, back: 0 };
+      for (const e of ex) { const y = e.pos[1]; if (y < -0.2) layers.front++; else if (y > 0.2) layers.back++; else layers.mid++; }
+      const ys = ex.map(e => e.pos[1]);
+      return { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+        title: document.getElementById("mTitle").textContent, expTitle: md.zh + " · " + lc.zh,
+        habit: lc.habitId, style: lc.style, styleZh: lc.styleZh,
+        color: lc.setup.color, base: lc.setup.base, bg: lc.setup.bg, sink: lc.setup.sink,
+        zoom: lc.setup.zoom, sizeCM: lc.setup.sizeCM, transp: lc.setup.transp,
+        matrixCol: lc.setup.matrixCol, nEx: ex.length,
+        allQ: ex.every(e => e.mineralId === "quartz" && e.habitId === "tessin"),
+        maxScale: Math.max(...ex.map(e => e.scale)), minScale: Math.min(...ex.map(e => e.scale)),
+        layers, yMin: Math.min(...ys), yMax: Math.max(...ys),
+        mode2: state.colorMode, uni: state.uniform, n: list.length,
+        cmAll: list.every(s => s.cm === "mineral"), uniAll: list.every(s => s.uni === "#b29e8d"),
+        faces: GEO.faces.length, closed: variant().closed, habitId: state.habitId,
+        transpS: state.transp, alpha: +state.alpha.toFixed(2), ambK: state.locAmbK, sinkS: state.locSink,
+        zh: lc.text.zh, en: lc.text.en, src: lc.source, conf: lc.confidence, feat: lc.features.length,
+        cards: (() => { location.hash = "#/specimens"; applyRoute();
+          let n = 0, g = null;
+          for (const c of document.getElementById("specGrid").children) {
+            if (c.className !== "gcard scard") continue; n++;
+            if (c.title && c.title.indexOf("瑞士 · 古坦嫩烟晶") === 0) g = c;
+          }
+          return { n, title: g ? g.title : "", info: g ? g.children[1].innerHTML : "",
+                   thumb: !!(g && g.children[0] && g.children[0].children[0]) };
+        })(),
+      };
+    })()`);
+    run(`location.hash = "#/specimens/quartz/guttannen"; applyRoute(); state.turntable = false;`);
+    const colG = J(`__clusterCollide()`);
+    check("瑞士古坦嫩烟晶（Rufibach cleft）产地：石英 · 瑞士 · 古坦嫩烟晶 展柜；tessin 主晶 + 12 颗 tessin 附加；淡烟褐 #b29e8d（非墨黑）、transl 半透明、黑底展柜灯、浅灰花岗岩基质 sink=0.18、zoom 0.95、sizeCM 15",
+      G.hash === "#/specimens/quartz/guttannen" && G.mode === "museum" && G.ptab === "specimens"
+      && G.title === G.expTitle && G.title === "石英 · 瑞士 · 古坦嫩烟晶"
+      && G.habit === "tessin" && G.habitId === "tessin" && G.style === "cluster" && G.styleZh === "着生晶簇"
+      && G.color === "#b29e8d" && G.base === "matrix" && G.bg === "black" && G.sink === 0.18
+      && G.zoom === 0.95 && G.sizeCM === 15 && G.transp === "transl"
+      && Array.isArray(G.matrixCol) && G.matrixCol.length === 3 && G.matrixCol[0] >= 0.85 && G.matrixCol[0] <= 1.0
+      && G.nEx === 12 && G.allQ && G.maxScale <= 0.65 && G.minScale >= 0.18
+      && G.layers.front === 4 && G.layers.mid === 4 && G.layers.back === 4 && G.yMin <= -0.4 && G.yMax >= 0.45
+      && G.mode2 === "mineral" && G.uni === "#b29e8d" && G.n === 12 && G.cmAll && G.uniAll
+      && G.faces === 30 && G.closed && G.transpS === "transl" && Math.abs(G.alpha - 0.62) < 0.01 && G.ambK === 1.0 && G.sinkS === 0.18,
+      JSON.stringify({ title: G.title, layers: G.layers, n: G.n, uni: G.uni, alpha: G.alpha }));
+    check("古坦嫩烟晶标本卡：标本一览 10 张卡里新增「瑞士 · 古坦嫩烟晶 — 进入标本展柜」（含缩略图；卡面 石英 · Smoky quartz, Rufibach cleft, Guttannen, Switzerland · 着生晶簇）；文案写明淡烟褐（非墨黑）并引用 Mindat photo-614443 / loc-192978",
+      G.cards.n === 10 && G.cards.title === "瑞士 · 古坦嫩烟晶 — 进入标本展柜" && G.cards.thumb
+      && G.cards.info.indexOf("<b>瑞士 · 古坦嫩烟晶</b>") >= 0
+      && G.cards.info.indexOf("石英 · Smoky quartz, Rufibach cleft, Guttannen, Switzerland") >= 0
+      && G.cards.info.indexOf("着生晶簇") >= 0
+      && /淡烟褐/.test(G.zh) && /墨黑/.test(G.zh) && /Rufibach/.test(G.zh) && /1966/.test(G.zh) && /10 厘米/.test(G.zh)
+      && /smoky-brown/.test(G.en) && /morion/.test(G.en) && /Rufibach/.test(G.en) && /granite/.test(G.en)
+      && /photo-614443/.test(G.src) && /loc-192978/.test(G.src) && G.feat >= 3 && G.conf === "high",
+      JSON.stringify({ cards: G.cards, zh: G.zh.slice(0, 40), src: G.src.slice(0, 50) }));
+    check("古坦嫩烟晶晶簇实体不穿插：主晶 + 12 颗附加共 13 颗、78 对两两 3D 分离轴（面法线 + 棱方向叉积）检验全部留有正间隙（最小 ≥ 0.02），没有一对晶体交叉",
+      colG.n === 13 && colG.extras === 12 && colG.pairs === 78 && colG.neg === 0 && colG.minGap >= 0.02,
+      JSON.stringify(colG));
+  }
+
+  // 8. 晶形一览（#/forms）+ 晶形台深链（#/forms/<矿>/<外形>）
+  const fg = JSON.parse(run(`JSON.stringify((() => {
+    const out = {};
+    location.hash = "#/forms"; applyRoute();
+    let heads = 0, cards = 0, thumbs = 0, habitTotal = 0;
+    for (const m of DATA.minerals) habitTotal += m.habits.length;
+    for (const c of document.getElementById("browseGrid").children) {
+      if (c.className === "bhead") heads++;
+      else if (c.className === "bcard") { cards++; if (c.children[0] && c.children[0].children[0]) thumbs++; }
+    }
+    out.gal = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      shown: document.getElementById("browse").style.display !== "none",
+      heads, cards, thumbs, habitTotal };
+    const bm = DATA.minerals.find(m => m.id === "beryl"), bh = bm.habits[1];
+    location.hash = "#/forms/beryl/" + bh.id; applyRoute();
+    const wb = document.getElementById("wbProfile");
+    out.deep = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      mid: state.mineralId, hid: state.habitId, mask: state.mask, expMask: defMask(bh),
+      hud: document.getElementById("hud").innerHTML,
+      hudT1: "晶形台 · " + bm.zh + " · " + bh.zh,
+      wbSub: document.getElementById("wbProfileSub").textContent, expWbSub: bm.zh + " · " + bm.en,
+      wbTitle: wb.title, wbFn: typeof wb.onclick };
+    wb.onclick();
+    out.wbClick = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      title: document.getElementById("mpTitle").textContent, expTitle: bm.zh + " · " + bm.en,
+      listDisp: document.getElementById("minListWrap").style.display, profDisp: document.getElementById("minProfile").style.display };
+    return out;
+  })())`));
+  check("晶形一览 #/forms：browse-mode、browse 覆盖层显示、页签 forms；18 组头 + 66 张外形卡（全带缩略图）；副标写明「点外形卡进入晶形台；点矿物名看矿物档案」",
+    fg.gal.hash === "#/forms" && fg.gal.mode === "browse" && fg.gal.ptab === "forms" && fg.gal.shown === true
+    && fg.gal.heads === 18 && fg.gal.cards === fg.gal.habitTotal && fg.gal.thumbs === fg.gal.habitTotal
+    && html.indexOf("Form Gallery — 点外形卡进入晶形台；点矿物名看矿物档案") > 0,
+    JSON.stringify(fg.gal));
+  check("晶形台深链 #/forms/beryl/<habits[1]>：studio 模式、载入该矿物该外形、默认单形掩码、页签 forms；HUD 面包屑「晶形台 · <矿> · <外形>」",
+    fg.deep.hash === "#/forms/beryl/" + fg.deep.hid && fg.deep.mode === "studio" && fg.deep.ptab === "forms"
+    && fg.deep.mid === "beryl" && fg.deep.hid === B.habits[1].id && fg.deep.mask === fg.deep.expMask
+    && fg.deep.hud.indexOf('<div class="t1">' + fg.deep.hudT1 + "<span>") >= 0,
+    JSON.stringify({ hash: fg.deep.hash, t1: fg.deep.hudT1 }));
+  check("晶形台左栏「矿物档案 ›」入口：副标跟随当前矿物（绿柱石 · Beryl），点击进该矿物档案 #/minerals/beryl（列表隐、档案显、页签 minerals）",
+    fg.deep.wbSub === fg.deep.expWbSub && fg.deep.wbFn === "function" && /矿物档案/.test(fg.deep.wbTitle)
+    && fg.wbClick.hash === "#/minerals/beryl" && fg.wbClick.mode === "minerals" && fg.wbClick.ptab === "minerals"
+    && fg.wbClick.title === fg.wbClick.expTitle && fg.wbClick.listDisp === "none" && fg.wbClick.profDisp === "",
+    JSON.stringify({ sub: fg.deep.wbSub, title: fg.deep.wbTitle, click: fg.wbClick }));
+
+  // 9. 标本一览（#/specimens）+ 按矿物分组 + 实拍缩略图 + 克什米尔之王卡进 3D 展柜 + 无产地展台（#/specimens/<矿>）
+  const sg = JSON.parse(run(`JSON.stringify((() => {
+    const out = {};
+    location.hash = "#/specimens"; applyRoute();
+    const cards = document.getElementById("specGrid").children;
+    let heads = 0, scards = 0, photoThumbs = 0, dataThumbs = 0, badges = 0, creds = 0, kCard = null, refCard = null, firstCard = null;
+    const groups = [];
+    for (const c of cards) {
+      if (c.className === "bhead") {
+        heads++;
+        groups.push({ id: c.dataset.mineral, n: 0, head: c.innerHTML, title: c.title, node: c });
+        continue;
+      }
+      if (c.className !== "gcard scard") continue;
+      scards++;
+      const g = groups[groups.length - 1];
+      if (g) g.n++;
+      if (!firstCard) firstCard = c;
+      const t = c.children[0];
+      if (t && t.children[0] && t.children[0].tag === "img") {
+        photoThumbs++;
+        if (String(t.children[0].src || "").indexOf("data:image/jpeg;base64,") === 0) dataThumbs++;
+      }
+      for (const x of (t ? t.children : [])) if (String(x.className || "").indexOf("gbadge") === 0) badges++;
+      if (c.children[1] && c.children[1].innerHTML.indexOf("© ") >= 0) creds++;
+      if (c.title && c.title.indexOf("克什米尔之王") === 0) kCard = c;
+      if (c.dataset.loc === "binntal") refCard = c;
+    }
+    let total = 0; const mins = new Set();
+    for (const m of DATA.minerals) for (const l of (m.localities || [])) { total++; mins.add(m.id); }
+    out.gal = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      shown: document.getElementById("specimenView").style.display !== "none",
+      n: cards.length, heads, scards, photoThumbs, dataThumbs, badges, creds, total, mins: mins.size,
+      order: groups.map(g => g.id + ":" + g.n).join(","),
+      head0: groups[0] ? groups[0].head : "", head0Title: groups[0] ? groups[0].title : "",
+      firstLoc: firstCard ? firstCard.dataset.mineral + "/" + firstCard.dataset.loc : "",
+      sub: document.getElementById("specSub").textContent,
+      foot: document.getElementById("specFoot").textContent,
+      kInfo: kCard ? kCard.children[1].innerHTML : "",
+      refBadge: refCard ? refCard.children[0].children.filter(x => String(x.className || "").indexOf("gbadge") === 0).map(x => x.textContent).join("+") : "",
+      refTitle: refCard ? refCard.title : "",
+      refInfo: refCard ? refCard.children[1].innerHTML : "",
+      refImg: refCard ? (refCard.children[0].children[0].tag + ":" + String(refCard.children[0].children[0].src || "").slice(0, 23)) : "" };
+    // 组头点击 → 矿物档案
+    groups[0].node.onclick();
+    out.headClick = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab };
+    location.hash = "#/specimens"; applyRoute();
+    kCard.onclick();
+    out.card = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      museum: state.museum, title: document.getElementById("mTitle").textContent,
+      hud: document.getElementById("hud").innerHTML,
+      extras: state.extras.length };
+    location.hash = "#/specimens/beryl"; applyRoute();
+    out.noloc = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      museum: state.museum, title: document.getElementById("mTitle").textContent,
+      habits: document.getElementById("mrHabits").children.length,
+      expHabits: DATA.minerals.find(m => m.id === "beryl").habits.length,
+      src: document.getElementById("mSrc").textContent };
+    location.hash = "#/specimens/diamond"; applyRoute();
+    out.dia = { title: document.getElementById("mTitle").textContent,
+      expTitle: DATA.minerals.find(m => m.id === "diamond").zh + " · 代表晶体",
+      src: document.getElementById("mSrc").textContent };
+    document.getElementById("mBack").onclick();
+    out.back = { hash: location.hash, mode: currentMode(), ptab: document.body.dataset.ptab,
+      mu: state.museum, extras: state.extras.length, bg: state.bg, base: state.base };
+    return out;
+  })())`));
+  check("标本一览 #/specimens：specimens-mode、specimenView 显示、按矿物分组（DATA 顺序：萤石 2 / 黄铁矿 2 / 绿柱石 1 / 石英 5 = 4 个 .bhead 组头 + 10 张标本卡）、10 张卡全带实拍 <img> 缩略图（data URL）+ © 署名，仅宾河谷 1 枚「参考照」角标、副标 10 件/4 种、页脚说明其余 14 种筹备中",
+    sg.gal.hash === "#/specimens" && sg.gal.mode === "specimens" && sg.gal.ptab === "specimens" && sg.gal.shown === true
+    && sg.gal.scards === 10 && sg.gal.heads === 4 && sg.gal.photoThumbs === 10 && sg.gal.dataThumbs === 10 && sg.gal.creds === 10 && sg.gal.badges === 1
+    && sg.gal.total === 10 && sg.gal.mins === 4 && sg.gal.order === "fluorite:2,pyrite:2,beryl:1,quartz:5"
+    && sg.gal.firstLoc === "fluorite/binntal"
+    && sg.gal.sub === "Specimens — 10 件产地标本 · 4 种矿物"
+    && sg.gal.foot === "其余 14 种矿物的标本影像筹备中（不伪造卡片）。",
+    JSON.stringify({ n: sg.gal.n, heads: sg.gal.heads, scards: sg.gal.scards, order: sg.gal.order, firstLoc: sg.gal.firstLoc, sub: sg.gal.sub }));
+  check("标本一览分组头（.bhead）：矿物名 + 英文/化学式 + 晶系 · N 件标本 · 矿物档案 ›，点击进该矿物档案；宾河谷萤石卡用参考照：<img> + 「参考照」角标 + 卡片 title 与卡面注明「非宾河谷本产地」",
+    sg.gal.head0.indexOf("<b>" + F.zh + "</b>") >= 0 && sg.gal.head0.indexOf(F.en + " · " + F.formula) >= 0
+    && sg.gal.head0.indexOf("等轴 · 2 件标本 · 矿物档案 ›</i>") >= 0
+    && sg.headClick.hash === "#/minerals/fluorite" && sg.headClick.mode === "minerals" && sg.headClick.ptab === "minerals"
+    && sg.gal.refImg === "img:data:image/jpeg;base64," && sg.gal.refBadge === "参考照"
+    && sg.gal.refTitle.indexOf("非宾河谷本产地") >= 0 && sg.gal.refInfo.indexOf("参考照：瑞士 Uri Göscheneralp") >= 0,
+    JSON.stringify({ head0: sg.gal.head0, headClick: sg.headClick, refBadge: sg.gal.refBadge }));
+  check("标本卡文案：克什米尔之王卡含 标本名 / 绿柱石 / 英文产地 / 晶习描述 / © 署名；点击进 #/specimens/beryl/kashmir 展柜（91 颗附加、标题「克什米尔之王 · 绿柱石」、HUD 面包屑首词为「标本展柜」）",
+    sg.gal.kInfo.indexOf("<b>克什米尔之王</b>") >= 0 && sg.gal.kInfo.indexOf(B.zh + " · " + KL.en) >= 0
+    && sg.gal.kInfo.indexOf(KL.styleZh || KL.style || "") >= 0
+    && sg.gal.kInfo.indexOf("© " + KL.photo.credit + " · " + KL.photo.license) >= 0
+    && sg.card.hash === "#/specimens/beryl/kashmir" && sg.card.mode === "museum" && sg.card.ptab === "specimens"
+    && sg.card.museum && sg.card.museum.mineralId === "beryl" && sg.card.museum.locId === "kashmir"
+    && sg.card.title === "克什米尔之王 · " + B.zh && sg.card.extras === (KL.setup.extras || []).length
+    && sg.card.hud.indexOf('<div class="t1">标本展柜 · ' + B.zh + " · " + KH.zh + "<span>") >= 0
+    && sg.card.hud.indexOf("晶形台 ·") < 0,
+    JSON.stringify({ kInfo: sg.gal.kInfo, card: sg.card }));
+  check("无产地展台 #/specimens/<矿>：代表晶体展台仍可用（绿柱石 6 个习性按钮 + 「左侧选择产地」提示；钻石显示「产地标本筹备中」）；mBack 回 #/specimens 并清掉展柜状态",
+    sg.noloc.hash === "#/specimens/beryl" && sg.noloc.mode === "museum" && sg.noloc.ptab === "specimens"
+    && sg.noloc.museum && sg.noloc.museum.mineralId === "beryl" && sg.noloc.museum.locId === null
+    && sg.noloc.title === B.zh + " · 代表晶体" && sg.noloc.habits === sg.noloc.expHabits
+    && sg.noloc.src === "左侧选择产地，载入该产地的典型晶习组合。"
+    && sg.dia.title === sg.dia.expTitle && sg.dia.src === "产地标本筹备中 — 当前展示代表晶体。"
+    && sg.back.hash === "#/specimens" && sg.back.mode === "specimens" && sg.back.ptab === "specimens"
+    && sg.back.mu === null && sg.back.extras === 0 && sg.back.bg === "void" && sg.back.base === "none",
+    JSON.stringify({ noloc: { habits: sg.noloc.habits, src: sg.noloc.src }, dia: sg.dia, back: sg.back }));
+
+  run(`location.hash = "#/studio"; applyRoute();`);
+}
+
+/* ── §63 三栏目重构 · 实拍照片数据与回退（阶段二）────────────────── */
+{
+  // 1. 数据：18 张矿物封面 + 10 张产地标本照，全部严格 CC（CC0 / PD / CC BY / CC BY-SA），来源全部 Wikimedia Commons
+  const LIC = /^(CC0|Public domain|CC BY \d\.\d|CC BY-SA \d\.\d)$/;
+  const mp = [], lp = [], bad = [];
+  for (const m of MINERALS) {
+    const p = m.photo;
+    if (!p || !p.file || !p.caption || !p.credit || !p.license || !p.url) bad.push("mineral:" + m.id);
+    else {
+      mp.push(p.file);
+      if (!LIC.test(p.license)) bad.push(m.id + " lic=" + p.license);
+      if (!/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(p.url)) bad.push(m.id + " url=" + p.url);
+    }
+    for (const l of (m.localities || [])) {
+      const q = l.photo;
+      if (!q || !q.file || !q.caption || !q.credit || !q.license || !q.url) bad.push("loc:" + m.id + "/" + l.id);
+      else {
+        lp.push(q.file);
+        if (!LIC.test(q.license)) bad.push(m.id + "/" + l.id + " lic=" + q.license);
+        if (!/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(q.url)) bad.push(m.id + "/" + l.id + " url=" + q.url);
+      }
+    }
+  }
+  const allFiles = [...new Set([...mp, ...lp])];
+  check("照片数据：18 种矿物全有 photo（file/caption/credit/license/url 齐全）+ 10 件产地标本全有 photo；许可全在严格 CC 白名单（CC0 / Public domain / CC BY x.y / CC BY-SA x.y）、来源全部 commons.wikimedia.org/wiki/File:",
+    mp.length === 18 && lp.length === 10 && bad.length === 0 && mp.length + lp.length === 28 && allFiles.length === 28,
+    bad.length ? JSON.stringify(bad) : `mineral=${mp.length} loc=${lp.length} uniq=${allFiles.length}`);
+  const onlyRef = MINERALS.reduce((a, m) => a.concat((m.localities || []).filter(l => l.photo && l.photo.ref).map(l => m.id + "/" + l.id)), []);
+  check("唯一「参考照」注明：萤石宾河谷标了 ref（非宾河谷本产地），其余 9 件标本照不带 ref",
+    onlyRef.length === 1 && onlyRef[0] === "fluorite/binntal"
+    && MINERALS.find(x => x.id === "fluorite").localities.find(l => l.id === "binntal").photo.ref.indexOf("非宾河谷本产地") >= 0,
+    JSON.stringify(onlyRef));
+
+  // 2. 磁盘上的 src/photos 与数据一一对应（28 个 JPEG，无孤文件、无缺文件、全是真 JPEG）
+  const dirJpg = fs.readdirSync("src/photos").filter(f => /\.jpg$/i.test(f)).sort();
+  const magicOk = dirJpg.filter(f => { const b = fs.readFileSync("src/photos/" + f).subarray(0, 3); return b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF; }).length;
+  check("src/photos/：28 个 .jpg 与数据引用的 28 个文件名完全一致（无孤文件/无缺文件），全部是真 JPEG（FF D8 FF）",
+    dirJpg.length === 28 && magicOk === 28
+    && dirJpg.filter(f => !allFiles.includes(f)).length === 0 && allFiles.filter(f => !dirJpg.includes(f)).length === 0,
+    `dir=${dirJpg.length} magic=${magicOk}`);
+
+  // 3. index.html 内联：/*__PHOTOS__*/ 占位符已替换为 const PHOTOS = {...}，28 张 data URL 各就各位，体积在接受区间
+  const phBlock = html.match(/const PHOTOS = \{[\s\S]*?\};/);
+  const phTxt = phBlock ? phBlock[0] : "";
+  const inlined = allFiles.filter(f => phTxt.indexOf(JSON.stringify(f) + ':"data:image/jpeg;base64,') >= 0).length;
+  const bytes = fs.statSync("index.html").size;
+  check("index.html 单文件内联：/*__PHOTOS__*/ 占位已替换（const PHOTOS = {…}），28 个文件名 → data:image/jpeg;base64 全部就位；文件 2.3–2.8 MB 接受区间内",
+    !/\/\*__PHOTOS__\*\/ null/.test(html) && !!phBlock && inlined === 28
+    && (phTxt.match(/"data:image\/jpeg;base64,/g) || []).length === 28
+    && bytes > 2300000 && bytes < 2800000,
+    `inlined=${inlined}/${allFiles.length} bytes=${bytes} (${(bytes / 1024).toFixed(1)} KB)`);
+
+  // 4. 运行时 PHOTOS 对象 + photoSrc/photoThumb 回退语义（走 vm 里的真实现）
+  const ph = JSON.parse(run(`JSON.stringify((() => {
+    const keys = Object.keys(PHOTOS);
+    const dataUrls = keys.filter(k => String(PHOTOS[k]).indexOf("data:image/jpeg;base64,") === 0 && PHOTOS[k].length > 2000).length;
+    const mk = (p, cls) => {
+      const o = photoThumb(p, "ALT", cls || "", () => document.createElement("canvas"));
+      return { cls: o.className, n: o.children.length,
+        tags: o.children.map(x => x.tag).join(","),
+        badges: o.children.filter(x => String(x.className || "").indexOf("gbadge") === 0).map(x => x.className + "|" + x.textContent).join(";"),
+        imgSrc: o.children[0] && o.children[0].tag === "img" ? String(o.children[0].src).slice(0, 23) : "",
+        imgAlt: o.children[0] && o.children[0].tag === "img" ? o.children[0].alt : "" };
+    };
+    return { n: keys.length, dataUrls,
+      srcHit: String(photoSrc({ file: "fluorite.jpg" }) || "").slice(0, 23),
+      srcNull: photoSrc(null), srcMiss: photoSrc({ file: "nope.jpg" }), srcNoFile: photoSrc({}),
+      hit: mk({ file: "fluorite.jpg" }, ""),
+      ref: mk({ file: "spec_fluorite_binntal.jpg", ref: "x" }, "mpthumb"),
+      miss: mk(null, ""),
+      missFile: mk({ file: "nope.jpg" }, "") };
+  })())`));
+  check("运行时 PHOTOS（vm 内）：28 个键、全部 data:image/jpeg;base64（每个 > 2 000 字符）；photoSrc 命中返回 data URL，null / 缺 file / 未知文件名返回 null",
+    ph.n === 28 && ph.dataUrls === 28
+    && ph.srcHit === "data:image/jpeg;base64," && ph.srcNull === null && ph.srcMiss === null && ph.srcNoFile === null,
+    JSON.stringify({ n: ph.n, dataUrls: ph.dataUrls, srcHit: ph.srcHit }));
+  check("photoThumb 语义：有图 → 单 <img>（src=data URL、alt 透传、无角标）；参考照 → <img> + 「参考照」角标（gbadge ref）；缺图/未知文件 → 调 fallback 画布 + 「示意渲染」角标；.mpthumb 修饰类保留",
+    ph.hit.cls === "gthumb" && ph.hit.n === 1 && ph.hit.tags === "img" && ph.hit.imgSrc === "data:image/jpeg;base64," && ph.hit.imgAlt === "ALT" && ph.hit.badges === ""
+    && ph.ref.cls === "gthumb mpthumb" && ph.ref.n === 2 && ph.ref.tags === "img,span" && ph.ref.badges === "gbadge ref|参考照"
+    && ph.miss.cls === "gthumb" && ph.miss.n === 2 && ph.miss.tags === "canvas,span" && ph.miss.badges === "gbadge|示意渲染"
+    && ph.missFile.n === 2 && ph.missFile.tags === "canvas,span" && ph.missFile.badges === "gbadge|示意渲染",
+    JSON.stringify({ hit: ph.hit, ref: ph.ref, miss: ph.miss }));
+}
+
+/* ── §64 标本照片核对：6 处「照片与标本对不上」的照片 / 数据订正 + 新疆文案订正 ──
+   用户反馈标本一览部分标本照片与标本样貌明显不同（例：黄铁矿）。逐条对照矿种与外形后换掉 6 张：
+   黄铁矿 Huanzala（原 2793M-pyrite1 主角为八面体+石英）/ 绿柱石克什米尔之王（原单晶，展柜是 91 颗冠式丛生）/
+   石英韦拉克鲁斯（原权杖，展柜是放射晶簇）/ 石英芒果（原柱状晶簇无橙黄晶头）/ 石英阿肯色（原乳白短柱簇）/
+   石英古坦嫩（原 75 kg 单体，展柜是着生晶簇）。tessin 无合规提契诺习形照，暂留并记入诚实清单。 */
+{
+  const want = [
+    ["pyrite/huanzala", "Marie-Lan Taÿ Pamart", "CC BY 4.0", "Pyrite_Huanzala_Mine_Min%C3%A9raux_SU.jpg"],
+    ["beryl/kashmir", "Daderot", "CC0", "Beryl,_variety_aquamarine,_Shigar_Valley"],
+    ["quartz/veracruz", "Eric Polk", "CC BY-SA 4.0", "Quartz_var_amethyst.png"],
+    ["quartz/mango", "Géry PARENT", "CC BY-SA 4.0", "Quartz_with_halloysite_3.jpg"],
+    ["quartz/arkansas", "Robert M. Lavinsky", "CC BY-SA 3.0", "Quartz-159797.jpg"],
+    ["quartz/guttannen", "Elena Ternovaja", "CC BY-SA 3.0", "Rauchquarz_mit_rotem_Fluorit"],
+  ];
+  const bad = [];
+  for (const [id, credit, lic, urlFrag] of want) {
+    const [mid, lid] = id.split("/");
+    const lc = MINERALS.find(m => m.id === mid).localities.find(l => l.id === lid);
+    const p = lc && lc.photo;
+    if (!p || p.credit !== credit || p.license !== lic || p.url.indexOf(urlFrag) < 0 || !p.caption || p.ref) bad.push(id);
+  }
+  check("§64 标本照订正：6 件不符标本（Huanzala 黄铁矿 / 克什米尔之王 / 韦拉克鲁斯 / 芒果 / 阿肯色 / 古坦嫩）已换成对形实拍并带正确 credit / license / Commons 链接，均无 ref 角标",
+    bad.length === 0, bad.length ? JSON.stringify(bad) : "6/6 ok");
+  const allLoc = MINERALS.reduce((a, m) => a.concat((m.localities || []).map(l => l.photo)), []);
+  const RETIRED = ["2793M-pyrite1", "Akwamaryn_(aquamarine)", "Amethyst_sceptre2", "Quartz_with_halloysite_1", "Quartz-AMGL_53630", "Rauchquarzkristall"];
+  const stillThere = RETIRED.filter(f => allLoc.some(p => p && p.url.indexOf(f) >= 0));
+  const uniqUrl = new Set(allLoc.map(p => p && p.url)).size, uniqFile = new Set(allLoc.map(p => p && p.file)).size;
+  check("§64 标本照不重复：10 件产地标本的 photo.url / photo.file 两两互不相同；6 张旧照的 Commons 链接已不再被任何数据引用",
+    allLoc.length === 10 && uniqUrl === 10 && uniqFile === 10 && stillThere.length === 0,
+    JSON.stringify({ n: allLoc.length, uniqUrl, uniqFile, stillThere }));
 }
 
 

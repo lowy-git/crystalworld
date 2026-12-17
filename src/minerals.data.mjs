@@ -22,6 +22,7 @@ export const SYSTEMS = [
 export const MINERALS = [
   {
     id: "fluorite",
+    photo: { "file": "fluorite.jpg", "caption": "绿色八面体萤石晶体（Carles Millan）", "credit": "CarlesMillan", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:3192M-fluorite1.jpg" },
   defColor: "#4fae7a",
   luster: "glass", transp: "transl", inclusion: "pyrite",   // 玻璃光泽；彩色萤石常见半透明（全透明的是无色光学级）
     zh: "萤石", en: "Fluorite", formula: "CaF₂",
@@ -95,6 +96,7 @@ export const MINERALS = [
     localities: [
       {   // 阿尔卑斯红萤石（用户三段参考视频：alandhart / Ziga Mineral / Mont Blanc cristallier）
         id: "binntal",
+        photo: { "file": "spec_fluorite_binntal.jpg", "caption": "粉色八面体萤石与冰长石——瑞士 Uri Göscheneralp 参考照（非宾河谷本产地）", "credit": "Robert M. Lavinsky", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Fluorite-Adularia-209741.jpg", "ref": "参考照：瑞士 Uri Göscheneralp 萤石，非宾河谷本产地" },
         zh: "瑞士 · 宾河谷（阿尔卑斯）", en: "Binn Valley, Valais, Swiss Alps",
         style: "octahedral", styleZh: "八面体阶梯",
         habitId: "octahedron",
@@ -118,6 +120,7 @@ export const MINERALS = [
       },
       {   // 新疆蓝紫阶梯萤石（liminerals 视频：11×8.6×6.7cm，stepped fluorite + dolomite）
         id: "xinjiang",
+        photo: { "file": "spec_fluorite_xinjiang.jpg", "caption": "紫色萤石晶簇，新疆可可托海 3 号伟晶岩（Robert M. Lavinsky）", "credit": "Robert M. Lavinsky", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Fluorite-57256.jpg" },
         zh: "中国 · 新疆", en: "Xinjiang, China",
         style: "stepped", styleZh: "阶梯聚形",
         habitId: "cuboctahedron",                  // 立方+八面聚形=阶梯观感
@@ -132,10 +135,10 @@ export const MINERALS = [
           ],
         },
         text: {
-          zh: "新疆出产的蓝紫色萤石：立方体与八面体反复交替生长，形成层层收拢的阶梯状轮廓，颜色在蓝与紫之间流动。白色白云石菱面体贴着晶面生长，对比强烈。标本实测约 11×8.6×6.7 cm——矿区近年产量大，好标本仍一票难求。",
-          en: "Blue-lilac fluorite from Xinjiang: cube and octahedron alternating growth builds stepped, terraced outlines, with white dolomite rhombohedra clinging to the faces. The referenced specimen measures about 11 × 8.6 × 6.7 cm.",
+          zh: "新疆可可托海 3 号伟晶岩脉的萤石：立方体被大量修饰，六方与立方的次级晶头反复交替生长，形成层层收拢的阶梯状轮廓，颜色在蓝紫与深紫之间。白色白云石菱面体、石英可与之共生，对比强烈。这一产区的大块精品多出自早年偶得的一小批——图中这件是其中最大的一件（27×14×6.9 cm），如今好标本一票难求。",
+          en: "Fluorite from the Koktokay No. 3 pegmatite, Xinjiang: heavily modified cubes whose hexagonal and cubic sub-terminations grow in alternating tiers, building up stepped, terraced outlines, with colours running from blue-violet to deep purple. White dolomite rhombohedra and quartz may accompany the fluorite for strong contrast. The large fine pieces from this locality came from a small batch that surfaced years ago — the specimen shown is the largest of them (27 × 14 × 6.9 cm) — and good specimens are now very hard to find.",
         },
-        features: ["蓝紫色", "阶梯状聚形", "白云石共生", "11cm 级标本"],
+        features: ["蓝紫色", "阶梯状聚形", "白云石共生", "大块标本罕见"],
         source: "liminerals 视频（尺寸 11×8.6×6.7cm）+ Mindat Xinjiang",
         confidence: "medium", checked: "2026-10",
       },
@@ -143,6 +146,7 @@ export const MINERALS = [
   },
   {
     id: "pyrite",
+    photo: { "file": "pyrite.jpg", "caption": "黄铁矿立方体晶簇，秘鲁 Huanzala（Ivar Leidus）", "credit": "Ivar Leidus", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:Pyrite_-_Huanzala_mine,_Huallanca,_Bolognesi,_Ancash,_Peru.jpg" },
   defColor: "#c9a227",
   luster: "metallic", transp: "opaque", inclusion: "none",   // 金属光泽、天然不透明（唯一例外，不用改）
     zh: "黄铁矿", en: "Pyrite", formula: "FeS₂",
@@ -225,6 +229,7 @@ export const MINERALS = [
     localities: [
       {
         id: "navajun",
+        photo: { "file": "spec_pyrite_navajun.jpg", "caption": "黄铁矿立方体，西班牙 Navajún（JJ Harrison）", "credit": "JJ Harrison", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Pyrite_from_Ampliaci%C3%B3n_a_Victoria_Mine,_Navaj%C3%BAn,_La_Rioja,_Spain_2.jpg" },
         zh: "西班牙 · 拉里奥哈 Navajún", en: "Navajún, La Rioja, Spain",
         style: "penetration", styleZh: "穿插连晶",
         habitId: "cube",
@@ -249,6 +254,7 @@ export const MINERALS = [
       },
       {
         id: "huanzala",
+        photo: { "file": "spec_pyrite_huanzala.jpg", "caption": "黄铁矿晶群，秘鲁 Huanzala 矿（索邦大学矿物收藏，Marie-Lan Taÿ Pamart 摄）", "credit": "Marie-Lan Taÿ Pamart", "license": "CC BY 4.0", "url": "https://commons.wikimedia.org/wiki/File:Pyrite_Huanzala_Mine_Min%C3%A9raux_SU.jpg" },
         zh: "秘鲁 · 安卡什 Huanzala", en: "Huanzala Mine, Huallanca, Áncash, Peru",
         style: "cluster", styleZh: "晶簇",
         habitId: "pyritohedron",
@@ -274,6 +280,7 @@ export const MINERALS = [
   },
   {
     id: "diamond",
+    photo: { "file": "diamond.jpg", "caption": "八面体金刚石晶体，0.7 ct（Tõnu Pani）", "credit": "Tõnu Pani", "license": "CC BY 4.0", "url": "https://commons.wikimedia.org/wiki/File:Diamond_crystal,_0,7_ct.jpg" },
   defColor: "#eef4f8",
   luster: "adamantine", transp: "clear", inclusion: "none",  // 金刚光泽（adamantine 的命名来源）；宝石级透明
     zh: "钻石（金刚石）", en: "Diamond", formula: "C",
@@ -340,6 +347,7 @@ export const MINERALS = [
   },
   {
     id: "garnet",
+    photo: { "file": "garnet.jpg", "caption": "钙铁榴石晶簇（Moha112100）", "credit": "Moha112100", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Garnet_Andradite20.jpg" },
   defColor: "#8e2b33",
   luster: "glass", transp: "clear", inclusion: "rutile",     // 铁铝榴石：玻璃光泽（Mindat: Vitreous，有的文献记树脂光泽），不是金刚
     zh: "石榴石", en: "Garnet", formula: "Fe₃Al₂(SiO₄)₃",
@@ -409,6 +417,7 @@ export const MINERALS = [
   },
   {
     id: "scheelite",
+    photo: { "file": "scheelite.jpg", "caption": "橙色白钨矿与白云母，四川雪宝顶（Robert M. Lavinsky）", "credit": "Robert M. Lavinsky", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Scheelite-224167.jpg" },
   defColor: "#e0a23c",
   luster: "adamantine", transp: "clear", inclusion: "fracture",  // 金刚光泽-玻璃光泽（Mindat: Sub-adamantine, Vitreous）
     zh: "白钨矿", en: "Scheelite", formula: "CaWO₄",
@@ -443,6 +452,7 @@ export const MINERALS = [
   },
   {
     id: "beryl",
+    photo: { "file": "beryl.jpg", "caption": "浅蓝绿柱石晶体与白云母（Carles Millan）", "credit": "Carles Millan", "license": "CC BY 3.0", "url": "https://commons.wikimedia.org/wiki/File:8216M-beryl1.png" },
   defColor: "#3fc0ba",
   luster: "glass", transp: "clear", inclusion: "fluid",      // 玻璃光泽；宝石级（海蓝宝/祖母绿）透明
     zh: "绿柱石", en: "Beryl", formula: "Be₃Al₂Si₆O₁₈",
@@ -527,6 +537,7 @@ export const MINERALS = [
     localities: [
       {
         id: "kashmir",
+        photo: { "file": "spec_beryl_kashmir.jpg", "caption": "海蓝宝石晶簇，巴基斯坦 Shigar Valley（伦敦自然史博物馆藏，Daderot 摄）", "credit": "Daderot", "license": "CC0", "url": "https://commons.wikimedia.org/wiki/File:Beryl,_variety_aquamarine,_Shigar_Valley,_Northern_Areas,_Pakistan_-_Natural_History_Museum,_London_-_DSC05310.jpg" },
         zh: "巴基斯坦 · 斯卡都（克什米尔）", en: "Skardu, Gilgit-Baltistan, Pakistan",
         title: "克什米尔之王",                     // 标本名（标本页与分享卡的主角）
         style: "crown", styleZh: "冠式丛生",
@@ -657,6 +668,7 @@ export const MINERALS = [
   },
   {
     id: "quartz",
+    photo: { "file": "quartz.jpg", "caption": "水晶晶簇，巴西米纳斯吉拉斯（Didier Descouens）", "credit": "Didier Descouens", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:Quartz_Br%C3%A9sil.jpg" },
   defColor: "#8b5cb0",
   luster: "glass", transp: "transl", inclusion: "rutile",    // 玻璃光泽；紫水晶常见半透明（无色水晶才全透明）
     zh: "石英", en: "Quartz", formula: "SiO₂",
@@ -841,6 +853,7 @@ export const MINERALS = [
     localities: [
       {
         id: "veracruz",
+        photo: { "file": "spec_quartz_veracruz.jpg", "caption": "紫水晶晶簇与绿帘石基质，墨西哥 Las Vigas（洛杉矶县自然史博物馆藏，Eric Polk 摄）", "credit": "Eric Polk", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:Quartz_var_amethyst.png" },
         zh: "墨西哥 · 韦拉克鲁斯紫水晶", en: "Veracruz amethyst, Piedra Parada, Mexico",
         style: "cluster", styleZh: "放射晶簇",
         habitId: "slender",
@@ -876,15 +889,16 @@ export const MINERALS = [
           ],
         },
         text: {
-          zh: "墨西哥韦拉克鲁斯州 Tatatila 市 Piedra Parada（传统上以 Las Vigas 之名行销）的紫水晶：十几根细长玻璃质水晶柱着生在蚀变安山岩/绿帘石基质上，呈放射扇形张开。柱身近无色、越往上紫色越浓，饱和的紫只聚在菱面体晶头——典型的 r+m+z 聚形，s/x 只作小面修在棱角上；柱面横纹清晰。紫水晶的紫色来自微量铁（Fe⁴⁺）经天然辐照形成色心，加热就褪色。",
-          en: "Amethyst from Piedra Parada, Tatatila Municipality, Veracruz (traditionally sold as Las Vigas amethyst): a radiating fan of slender glassy prisms on altered andesite/epidote matrix. The shafts are nearly colourless and the saturated violet concentrates at the rhombohedral terminations — the classic r+m+z combination with s/x only as small modifying faces; horizontal striations are visible on the prisms.",
+          zh: "墨西哥韦拉克鲁斯州 Tatatila 市 Piedra Parada（传统上以 Las Vigas 之名行销）的紫水晶：十几根细长玻璃质水晶柱着生在绿帘石与白色石英基质上，呈放射扇形张开。颜色由柱身的淡紫向晶头渐浓，最饱和的紫聚在菱面体晶头——典型的 r+m+z 聚形，s/x 只作小面修在棱角上；柱面横纹清晰。紫水晶的紫色来自微量铁（Fe⁴⁺）经天然辐照形成色心，加热就褪色。",
+          en: "Amethyst from Piedra Parada, Tatatila Municipality, Veracruz (traditionally sold as Las Vigas amethyst): a radiating fan of slender glassy prisms on epidote and white quartz matrix. The colour deepens from pale violet in the shaft to saturated purple at the rhombohedral terminations — the classic r+m+z combination with s/x only as small modifying faces; horizontal striations are visible on the prisms. Amethyst colour comes from trace iron (Fe⁴⁺) turned into colour centres by natural irradiation, and fades on heating.",
         },
-        features: ["细长柱放射晶簇", "紫晶头·清水柱身", "基质着生"],
+        features: ["细长柱放射晶簇", "淡紫柱身·浓紫晶头", "绿帘石基质着生"],
         source: "Mindat locentry-517 / photo-173650 / photo-173935；Mindat min-3337 Quartz；EarthWonders Piedra Parada 指南",
         confidence: "medium", checked: "2026-12",
       },
       {
         id: "mango",
+        photo: { "file": "spec_quartz_mango.jpg", "caption": "芒果水晶（晶头橙黄、柱身无色），哥伦比亚 Cabiche（Géry PARENT）", "credit": "Géry PARENT", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:Quartz_with_halloysite_3.jpg" },
         zh: "哥伦比亚 · 芒果水晶", en: "Mango quartz, Colombia",
         style: "parallel", styleZh: "柱状并生",
         habitId: "needle",
@@ -921,6 +935,7 @@ export const MINERALS = [
       },
       {
         id: "arkansas",
+        photo: { "file": "spec_quartz_arkansas.jpg", "caption": "水晶晶簇，美国阿肯色 Collier Creek 矿（Robert M. Lavinsky）", "credit": "Robert M. Lavinsky", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Quartz-159797.jpg" },
         zh: "美国 · 阿肯色水晶山区", en: "Crystal Mountains, Arkansas, USA",
         style: "parallel", styleZh: "平行连生",
         habitId: "slender",
@@ -952,6 +967,7 @@ export const MINERALS = [
       },
       {
         id: "tessin",
+        photo: { "file": "spec_quartz_tessin.jpg", "caption": "石英晶簇，瑞士提契诺 Val Bedretto（Sailko）", "credit": "Sailko", "license": "CC BY 3.0", "url": "https://commons.wikimedia.org/wiki/File:Quarzo,_da_val_bedretto,_svizzera.JPG" },
         zh: "瑞士 · 提契诺阿尔卑斯裂隙", en: "Alpine fissures, Tessin, Switzerland",
         style: "single", styleZh: "裂隙单晶",
         habitId: "tessin",
@@ -973,10 +989,52 @@ export const MINERALS = [
         source: "Mindat loc-342794（Corno Gries）；Mindat glossary: alpine-type fissure；quartzpage.de",
         confidence: "high", checked: "2026-10",
       },
+      {
+        id: "guttannen",
+        photo: { "file": "spec_quartz_guttannen.jpg", "caption": "烟水晶晶簇与红色萤石，瑞士 Guttannen（Elena Ternovaja 摄）", "credit": "Elena Ternovaja", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Rauchquarz_mit_rotem_Fluorit_-_Gutannen,_Schweiz,_1085_g.jpg" },
+        zh: "瑞士 · 古坦嫩烟晶", en: "Smoky quartz, Rufibach cleft, Guttannen, Switzerland",
+        style: "cluster", styleZh: "着生晶簇",
+        habitId: "tessin",
+        setup: {
+          base: "matrix", bg: "black", zoom: 0.95, sizeCM: 15,
+          rig: "showcase", ambK: 1.0, transp: "transl",
+          color: "#b29e8d",                   // 淡烟褐（不是墨黑）：半透明烟晶的体色（实渲染校为淡烟色）
+          matrixCol: [0.94, 0.94, 0.95],      // 浅灰白色花岗岩母岩（参考 photo-614443 的浅色岩板）
+          sink: 0.18,
+          // 参考 Mindat photo-614443（Joe Budd，Rufibach cleft，14.5×11.3×7.0 cm，主晶 10 cm）：
+          // 主晶高直立，左侧一根大晶向外斜倚（yaw −24°）、最左端小晶略外倾；右侧两根近直立
+          // （高 0.62 / 0.48），最右端两根向右外侧倾伏（yaw 52°/38°）；主晶前方两根中等晶向右
+          // 斜倚（yaw 17°/18°）把主晶下半挡住，底部再撒几颗小晶填补空隙。分四层深度
+          // （y = −0.52…+0.50）错开根部，12 颗附加 + 主晶共 78 对两两 SAT 正间隙。
+          // pos.x = 根部.x + sin(yaw)·scale（pos 是晶体中心不是根）；根部坐标按参考照片实测换算。
+          extras: [
+            { mineralId: "quartz", habitId: "tessin", pos: [-0.912,  0.14, 0.00], scale: 0.57, yaw: -24 },  // 左侧大晶·向外斜倚
+            { mineralId: "quartz", habitId: "tessin", pos: [-1.249,  0.08, 0.00], scale: 0.24, yaw: -7 },   // 最左小晶
+            { mineralId: "quartz", habitId: "tessin", pos: [0.468,  0.22, 0.00], scale: 0.62, yaw: -2 },    // 右侧高晶（后排）
+            { mineralId: "quartz", habitId: "tessin", pos: [0.607, -0.16, 0.00], scale: 0.48, yaw: -4 },    // 右侧中晶（中排）
+            { mineralId: "quartz", habitId: "tessin", pos: [-0.221, -0.44, 0.00], scale: 0.34, yaw: 17 },   // 主晶前·左中晶
+            { mineralId: "quartz", habitId: "tessin", pos: [0.029, -0.52, 0.00], scale: 0.32, yaw: 18 },    // 主晶前·右中晶
+            { mineralId: "quartz", habitId: "tessin", pos: [1.052,  0.02, 0.00], scale: 0.32, yaw: 52 },    // 最右斜晶
+            { mineralId: "quartz", habitId: "tessin", pos: [1.032,  0.32, 0.00], scale: 0.28, yaw: 38 },    // 最右后斜晶
+            { mineralId: "quartz", habitId: "tessin", pos: [-0.465, -0.28, 0.00], scale: 0.20, yaw: 10 },   // 左前小晶
+            { mineralId: "quartz", habitId: "tessin", pos: [0.383, -0.42, 0.00], scale: 0.22, yaw: 6 },     // 右前小晶
+            { mineralId: "quartz", habitId: "tessin", pos: [0.248,  0.50, 0.00], scale: 0.30, yaw: -10 },   // 后排小晶
+            { mineralId: "quartz", habitId: "tessin", pos: [-0.336,  0.46, 0.00], scale: 0.34, yaw: 4 },    // 左后中晶
+          ],
+        },
+        text: {
+          zh: "瑞士伯尔尼高地 Guttannen 的 Rufibach 裂隙（Rufibachkluft）：1966 年由 Rufibach 兄弟在 Vorderer Zinggenstock 北坡约 2650 米处发现，是瑞士最大的高山型晶洞之一（纵深 33 米、宽 6 米、高 3 米），近二十年开采出逾四吨以烟晶为主的标本。这里的烟晶是淡烟褐色而非墨黑：半透明晶柱着生在浅灰白色花岗岩母岩上，主晶可高达 10 厘米，柱身向上以陡菱面体收成尖锐的提契诺式晶头，内部常带深色烟晶幻影与针状包裹体——颜色来自天然辐照产生的色心，薄处与晶头色浅、厚处烟色更浓。",
+          en: "The Rufibach cleft (Rufibachkluft), Guttannen, Bernese Oberland: discovered in 1966 by the Rufibach brothers on the north slope of the Vorderer Zinggenstock at about 2,650 m, one of the largest Swiss alpine clefts (33 m deep, 6 m wide, 3 m high), worked for nearly two decades and yielding over four tons of mainly smoky quartz. These crystals are translucent light smoky-brown rather than black morion: they grow on pale grey granite matrix, the main crystal reaches 10 cm and tapers upward through steep rhombohedral faces to a sharp Tessin-style termination, often with dark smoky phantoms and needle inclusions — the colour comes from radiation-induced colour centres, paler where thin and near the tip, deeper where thick.",
+        },
+        features: ["淡烟褐·半透明", "Tessin 尖头主晶 10 cm", "浅灰花岗岩母岩", "着生晶簇"],
+        source: "Mindat loc-192978（Rufibach cleft）；photo-614443（Joe Budd，14.5×11.3×7.0 cm，主晶 10 cm）；photo-477101；photo-648190；Stalder et al. 1998 Mineralienlexikon der Schweiz；Artl & Bolliger 2020",
+        confidence: "high", checked: "2026-12",
+      },
     ],
   },
   {
     id: "calcite",
+    photo: { "file": "calcite.jpg", "caption": "方解石晶体，美国俄亥俄 Pugh 采石场（James St. John）", "credit": "James St. John", "license": "CC BY 2.0", "url": "https://commons.wikimedia.org/wiki/File:Calcite_crystals_(Pugh_Quarry,_near_Custar,_Ohio,_USA)_1.jpg" },
   defColor: "#e8e6dd",
   luster: "glass", transp: "clear", inclusion: "fluid",      // 玻璃光泽（Mindat: Vitreous，解理面珍珠光泽），冰洲石无色透明——之前误标金刚
     zh: "方解石", en: "Calcite", formula: "CaCO₃",
@@ -1028,6 +1086,7 @@ export const MINERALS = [
   },
   {
     id: "topaz",
+    photo: { "file": "topaz.jpg", "caption": "黄玉晶体与烟晶，巴基斯坦斯卡都（Parent Géry）", "credit": "Parent Géry", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Topaze,_quartz_fum%C3%A9_1.jpg" },
   defColor: "#e0b169",
   luster: "glass", transp: "clear", inclusion: "fluid",
     zh: "黄玉（托帕石）", en: "Topaz", formula: "Al₂SiO₄(F,OH)₂",
@@ -1085,6 +1144,7 @@ export const MINERALS = [
   },
   {
     id: "aragonite",
+    photo: { "file": "aragonite.jpg", "caption": "文石晶体，西班牙 Los Molinillos（JJ Harrison）", "credit": "JJ Harrison", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:Aragonite_crystal_-_Los_Molinillos,_Ceunca,_Spain_-_4x3.6x3.5cm_100g.jpg" },
   defColor: "#e9e4d6",
   luster: "glass", transp: "clear", inclusion: "fluid",      // 玻璃光泽；透明档按最高品级（宝石级文石透明，常见半透明）
     zh: "文石", en: "Aragonite", formula: "CaCO₃",
@@ -1121,6 +1181,7 @@ export const MINERALS = [
   },
   {
     id: "gypsum",
+    photo: { "file": "gypsum.jpg", "caption": "石膏晶体，法国 Carresse-Cassaber（Didier Descouens）", "credit": "Didier Descouens", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:Gypse_Caresse.jpg" },
   defColor: "#eae7e0",
   luster: "glass", transp: "clear", inclusion: "none",       // 玻璃光泽、解理面珍珠光泽（透石膏 selenite 完全透明）——蜡状是雪花石膏那种块状的，不是晶体
     zh: "石膏", en: "Gypsum", formula: "CaSO₄·2H₂O",
@@ -1155,6 +1216,7 @@ export const MINERALS = [
   },
   {
     id: "albite",
+    photo: { "file": "albite.jpg", "caption": "钠长石晶体，奥地利齐勒河谷（Didier Descouens）", "credit": "Didier Descouens", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Albite2.jpg" },
   defColor: "#ece9e4",
   luster: "glass", transp: "clear", inclusion: "tourm",      // 玻璃光泽；清透板状晶体可达透明（常见半透明，按最高取）
     zh: "斜长石（钠长石）", en: "Albite", formula: "NaAlSi₃O₈",
@@ -1190,6 +1252,7 @@ export const MINERALS = [
   },
   {
     id: "orthoclase",
+    photo: { "file": "orthoclase.jpg", "caption": "正长石双晶，巴西米纳斯吉拉斯（Didier Descouens）", "credit": "Didier Descouens", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:OrthoclaseBresil.jpg" },
   defColor: "#d4886e",
   luster: "glass", transp: "transl", inclusion: "none",     // 玻璃光泽；完整晶体半透明（透长石才透明）
     zh: "正长石", en: "Orthoclase", formula: "KAlSi₃O₈",
@@ -1296,6 +1359,7 @@ export const MINERALS = [
   },
   {
     id: "rhodochrosite",
+    photo: { "file": "rhodochrosite.jpg", "caption": "菱锰矿晶体与基岩，秘鲁（JJ Harrison）", "credit": "JJ Harrison", "license": "CC BY-SA 4.0", "url": "https://commons.wikimedia.org/wiki/File:Rhodochrosite_on_Matrix_-_Peru.jpg" },
   defColor: "#e0899c",
   luster: "glass", transp: "transl", inclusion: "none",     // 玻璃光泽；完整晶体常半透明
     zh: "菱锰矿", en: "Rhodochrosite", formula: "MnCO₃",
@@ -1334,6 +1398,7 @@ export const MINERALS = [
   },
   {
     id: "tourmaline",
+    photo: { "file": "tourmaline.jpg", "caption": "锂电气石与水晶，阿富汗 Paprok（Géry PARENT）", "credit": "Géry PARENT", "license": "CC0", "url": "https://commons.wikimedia.org/wiki/File:Elbaite_(Afghanistan).jpg" },
   defColor: "#2f9e77",
   luster: "glass", transp: "transl", inclusion: "none",     // 玻璃光泽；宝石级透明但多色带
     zh: "电气石", en: "Tourmaline", formula: "Na(Li,Al)₃Al₆(BO₃)₃Si₆O₁₈(OH)₄",
@@ -1372,6 +1437,7 @@ export const MINERALS = [
   },
   {
     id: "apophyllite",
+    photo: { "file": "apophyllite.jpg", "caption": "鱼眼石晶簇，湖北大冶冯家山（Robert M. Lavinsky）", "credit": "Robert M. Lavinsky", "license": "CC BY-SA 3.0", "url": "https://commons.wikimedia.org/wiki/File:Apophyllite-65547.jpg" },
   defColor: "#dcebe4",
   luster: "glass", transp: "clear", inclusion: "none",      // 玻璃光泽（珍珠光泽底面）；宝石级透明
     zh: "鱼眼石", en: "Apophyllite", formula: "KCa₄Si₈O₂₀(F,OH)·8H₂O",
@@ -1416,6 +1482,7 @@ export const MINERALS = [
   },
   {
     id: "apatite",
+    photo: { "file": "apatite.jpg", "caption": "紫色磷灰石与菱铁矿，葡萄牙 Panasqueira（Thomas Spann）", "credit": "Thomas Spann", "license": "CC BY 2.0", "url": "https://commons.wikimedia.org/wiki/File:Apatite_on_Siderite_(13156440584).jpg" },
   defColor: "#8fbf9f",
   luster: "glass", transp: "transl", inclusion: "none",     // 玻璃光泽；宝石级透明少见
     zh: "磷灰石", en: "Apatite", formula: "Ca₅(PO₄)₃F",
@@ -1460,6 +1527,7 @@ export const MINERALS = [
   },
   {
     id: "spinel",
+    photo: { "file": "spinel.jpg", "caption": "红色尖晶石八面体，巴基斯坦 Aliabad（Dguendel）", "credit": "Dguendel", "license": "CC BY 4.0", "url": "https://commons.wikimedia.org/wiki/File:Freiberg,_Terra_mineralia,_Spinell.JPG" },
   defColor: "#c8444c",
   luster: "glass", transp: "transl", inclusion: "none",     // 玻璃光泽；透明宝石级八面体常见
     zh: "尖晶石", en: "Spinel", formula: "MgAl₂O₄",

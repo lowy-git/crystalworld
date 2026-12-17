@@ -565,6 +565,7 @@ for (const m of MINERALS) {
     defColor: m.defColor ?? null,   // 最具代表性的颜色：换矿物时的默认染色
     transp: m.transp ?? null,
     inclusion: m.inclusion ?? null,
+    photo: m.photo ?? null,   // 实拍封面照片（src/photos/<矿>.jpg，CC 干净许可；缺省则回退渲染缩略图）
     confidence: m.confidence, source: m.source,
     localities: (m.localities || []).map(l => ({ ...l })),   // 产地晶习（矿物志 L1）
     habits: [],
@@ -682,13 +683,25 @@ try {
     for (const f of dir) bgImgs[f.replace(/\.jpe?g$/i, "")] = "data:image/jpeg;base64," + fs.readFileSync(`src/bg/${f}`).toString("base64");
   }
 } catch { bgImgs = null; }
+if (!tpl.includes("/*__PHOTOS__*/ null")) throw new Error("template photos placeholder missing");
+// 实拍照片：src/photos/*.jpg（18 张矿物封面 + 10 张产地标本，全部 CC0/PD/CC BY/CC BY-SA）→ data URL 内联
+let photos = null;
+try {
+  const dir = fs.readdirSync("src/photos").filter(f => /\.jpe?g$/i.test(f)).sort();
+  if (dir.length) {
+    photos = {};
+    for (const f of dir) photos[f] = "data:image/jpeg;base64," + fs.readFileSync(`src/photos/${f}`).toString("base64");
+  }
+} catch { photos = null; }
 const html = tpl
   .replace("/*__DATA__*/ null", () => raw)
-  .replace("/*__BGIMGS__*/ null", () => JSON.stringify(bgImgs));
+  .replace("/*__BGIMGS__*/ null", () => JSON.stringify(bgImgs))
+  .replace("/*__PHOTOS__*/ null", () => JSON.stringify(photos));
 fs.writeFileSync("index.html", html);
 
 const kb = (html.length / 1024).toFixed(1);
-console.log(`wrote index.html  ${kb} KB  (data ${(raw.length / 1024).toFixed(1)} KB)`);
+const pkb = photos ? (Object.values(photos).reduce((a, s) => a + s.length, 0) / 1024).toFixed(1) : "0";
+console.log(`wrote index.html  ${kb} KB  (data ${(raw.length / 1024).toFixed(1)} KB, photos ${photos ? Object.keys(photos).length : 0} 张 ${pkb} KB)`);
 for (const m of out.minerals) {
   const habits = m.habits.map(h => `${h.zh}:${h.counts.f}面/${Object.keys(h.variants).length}态`).join("  ");
   console.log(`  ${m.zh.padEnd(8, " ")} ${habits}`);

@@ -218,6 +218,7 @@
   }
   .btn:hover{border-color:var(--onLine);color:var(--ink);background:var(--btnHov)}
   .btn.on{background:var(--on);border-color:var(--onLine);color:var(--onInk)}
+  .btn:disabled{opacity:.42;cursor:not-allowed}
   .btn.primary{background:linear-gradient(180deg,var(--accent),color-mix(in srgb,var(--accent) 72%,#000));border-color:var(--onLine);color:#fff}
   .btn.primary:hover{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 88%,#fff),var(--accent))}
 
@@ -245,6 +246,14 @@
   .srow > span{flex:0 0 66px}
   .srow .val{color:var(--ink2);font-weight:600;font-size:11px;margin-left:auto}
   .srow select,.srow input[type=range]{flex:1;min-width:0}
+  /* 面板里的按钮组（场景/灯组/打灯页签）：按钮按内容宽、不折行；标签列窄 */
+  .sec .btns{display:flex;gap:6px;flex-wrap:wrap}
+  .sec .btns .btn{flex:0 0 auto;white-space:nowrap;padding:5px 9px}
+  .sec .bsrow{display:flex;align-items:flex-start;gap:8px;margin-bottom:7px;font-size:11.5px;color:var(--ink3)}
+  .sec .bsrow > span{flex:0 0 34px;line-height:27px}
+  .sec .bsrow .btns{flex:1;min-width:0}
+  .sec .mrow{display:flex;align-items:center;gap:2px 10px;flex-wrap:wrap;margin-bottom:4px}
+  .sec .mrow .ck{font-size:12px}
   select{
     appearance:none;background:var(--btn);color:var(--btnInk);border:1px solid var(--line);
     border-radius:7px;padding:6px 8px;font-size:12px;font-family:inherit;cursor:pointer;
@@ -271,38 +280,80 @@
   body.darkbg .hud .t1 span,body.darkbg .hud .t2,body.darkbg .hud .t3{color:#a9bdd2}
   body.darkbg .hint{color:#9db3ca}
   body.darkbg .hint kbd{background:rgba(255,255,255,.08);border-color:rgba(160,190,220,.28);color:#dbe6f2}
-  /* ── 矿物志（产地晶习）：舞台左侧的覆盖面板；视口仍是主 GL 管线 ── */
-  body.museum-mode #app, body.browse-mode #app{grid-template-columns:0 1fr 0}
-  body.museum-mode .panel, body.browse-mode .panel{display:none}
+  /* ── 三栏目视图：矿物一览 / 晶形一览总览（browse-mode）/ 标本一览（specimens-mode）/ 展柜（museum-mode） ── */
+  body.museum-mode #app, body.browse-mode #app, body.minerals-mode #app, body.specimens-mode #app{grid-template-columns:0 1fr 0}
+  body.museum-mode .panel, body.browse-mode .panel, body.minerals-mode .panel, body.specimens-mode .panel{display:none}
   /* 面板 display:none 后 grid 自动布局会把 stage 塞进第 1 列（0 宽）——必须显式指定列 */
-  body.museum-mode .stage, body.browse-mode .stage{grid-column:2}
-  body.museum-mode .hud, body.browse-mode .hud{left:372px}   /* 让开页面面板 */
-  /* ── 矿物大全（gallery）：卡片墙 ── */
-  #browse{position:absolute;left:0;top:0;right:0;bottom:0;z-index:5;overflow-y:auto;
+  body.museum-mode .stage, body.browse-mode .stage, body.minerals-mode .stage, body.specimens-mode .stage{grid-column:2}
+  body.museum-mode .hud, body.browse-mode .hud, body.minerals-mode .hud, body.specimens-mode .hud{left:372px}   /* 让开页面面板 */
+  body.minerals-mode #tbTools{display:none}   /* 矿物一览只看信息：视角/操作/导出/数据在此隐藏（保留主题） */
+  /* ── 栏目卡片墙（矿物一览 / 晶形一览 / 标本一览）：盖在视口上的整页选单 ── */
+  #browse, #mineralView, #specimenView{position:absolute;left:0;top:0;right:0;bottom:0;z-index:5;overflow-y:auto;
     background:var(--panel);border-right:1px solid var(--line);padding:18px 20px 40px;
     scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
   .ghead{margin-bottom:14px}
   .ghead b{font-size:16px}
   .ghead span{margin-left:10px;font-size:12px;color:var(--ink3)}
   .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(198px,1fr));gap:12px}
-  .gcard{all:unset;cursor:pointer;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel2)}
+  .gcard, .bcard{all:unset;cursor:pointer;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel2)}
   .bhead{all:unset;cursor:pointer;grid-column:1/-1;display:flex;align-items:baseline;gap:10px;padding:6px 2px 0}
   .bhead b{font-size:15px}
   .bhead span{font-size:12px;color:var(--ink3)}
-  .bhead i{font-style:normal;font-size:11.5px;color:var(--acc);margin-left:auto}
+  .bhead i{font-style:normal;font-size:11.5px;color:var(--accent);margin-left:auto}
   .bhead:hover i{text-decoration:underline}
-  .gcard:hover{border-color:var(--acc)}
-  .gthumb{display:block;width:100%;aspect-ratio:4/3}
+  .gcard:hover, .bcard:hover{border-color:var(--accent)}
+  .gthumb{display:block;position:relative;width:100%;aspect-ratio:4/3;overflow:hidden}
   .gthumb canvas{display:block;width:100%;height:100%}
+  .gthumb img{display:block;width:100%;height:100%;object-fit:cover}
+  /* 实拍图角标：「示意渲染」= 无实拍时的引擎渲染回退；「参考照」= 非本产地（如宾河谷萤石） */
+  .gbadge{position:absolute;right:6px;bottom:6px;font-size:10px;line-height:1;padding:3px 6px;border-radius:99px;
+    background:rgba(0,0,0,.56);color:#fff;letter-spacing:.02em;pointer-events:none}
+  .gbadge.ref{background:rgba(168,104,16,.86)}
   .ginfo{padding:8px 10px 10px;display:flex;flex-direction:column;gap:2px}
   .ginfo b{font-size:14px}
   .ginfo span{font-size:11px;color:var(--ink3)}
   .ginfo i{font-style:normal;font-size:11px;color:var(--ink2)}
-  /* ── 顶栏页签：大全 / 造型台 ── */
+  .ginfo .gcred{display:block;font-size:10.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gfoot{margin-top:18px;font-size:12px;color:var(--ink3)}
+  /* 矿物档案详情（#/minerals/<矿>） */
+  .mphead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .mphead .btn{flex:0 0 auto;padding:4px 10px;font-size:12px}
+  .mphead b{font-size:16px}
+  .mphead span{margin-left:0}
+  .mpgrid{display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr);gap:20px;align-items:start}
+  .mpthumb{aspect-ratio:4/3;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel2)}
+  .mpcap{font-size:11.5px;color:var(--ink3);margin-top:6px;line-height:1.5}
+  .mpcap.mpcredit{margin-top:2px;font-size:11px}
+  .mpcap.mpcredit a{color:var(--accent);text-decoration:none}
+  .mpcap.mpcredit a:hover{text-decoration:underline}
+  .mpname b{font-size:18px;margin-right:8px}
+  .mpname span{font-size:12px;color:var(--ink3)}
+  .mpchips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+  .mpchip{font-size:11.5px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);color:var(--ink2)}
+  .mpsec{margin-top:12px}
+  .mpsec h4{margin:0 0 4px;font-size:12px;color:var(--ink3);font-weight:600;letter-spacing:.04em}
+  .mpsec p{margin:0;font-size:13px;line-height:1.7;color:var(--ink2)}
+  /* 矿物档案内容块：晶形（N 种）/ 标本（M 件）——卡片指向具体对象，栏目总览链接只在块头 */
+  .mpblk{margin-top:20px}
+  .mpblk-h{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}
+  .mpblk-h h4{margin:0;font-size:13px;color:var(--ink2);font-weight:600;letter-spacing:.03em}
+  .mpmore{all:unset;cursor:pointer;margin-left:auto;font-size:12px;color:var(--accent);white-space:nowrap}
+  .mpmore:hover{text-decoration:underline}
+  .mpcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .mpcards .ginfo .gcred{white-space:normal;line-height:1.4}
+  .mpcards .ginfo b{font-size:13px}
+  .mpnone{font-size:12px;color:var(--ink3)}
+  /* 晶形台左栏：矿物档案入口 */
+  .wbentry{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;padding:8px 11px;border-radius:10px;
+    border:1px solid var(--line);background:var(--panel2);color:var(--accent);cursor:pointer;text-align:left;
+    font:600 12px/1.3 "Noto Sans SC",sans-serif;letter-spacing:.04em;transition:.14s}
+  .wbentry:hover{border-color:var(--accent)}
+  .wbentry small{display:block;margin-top:2px;font-weight:400;font-size:10.5px;color:var(--ink3);letter-spacing:.02em}
+  /* ── 顶栏页签：矿物一览 / 晶形一览 / 标本一览 ── */
   .tb-pages{display:flex;gap:4px}
-  .ptab{all:unset;cursor:pointer;font-size:12.5px;padding:4px 10px;border-radius:6px;color:var(--ink2)}
+  .ptab{all:unset;cursor:pointer;font-size:12.5px;padding:4px 10px;border-radius:6px;color:var(--ink2);white-space:nowrap}
   .ptab:hover{background:var(--panel2)}
-  .ptab.on{background:var(--acc);color:#fff}
+  .ptab.on{background:var(--accent);color:#fff}
   #museum{
     position:absolute;left:0;top:0;bottom:0;width:352px;z-index:5;overflow-y:auto;
     background:var(--panel);border-right:1px solid var(--line);
@@ -327,7 +378,7 @@
     font-size:13px;line-height:1.45;
   }
   #museum .mitem:hover{background:var(--panel2)}
-  #museum .mitem.on{border-color:var(--acc);background:var(--panel2)}
+  #museum .mitem.on{border-color:var(--accent);background:var(--panel2)}
   #museum .mitem .loc{font-weight:600}
   #museum .mitem .sty{opacity:.62;font-size:11.5px}
   #museum .mtext{font-size:13px;line-height:1.75;white-space:pre-wrap}
@@ -344,12 +395,6 @@
   .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:11.5px;color:var(--ink2)}
   .kv dt{color:var(--ink3)}
   .kv dd{margin:0;font-variant-numeric:tabular-nums}
-
-  /* 认识它：矿物科普。口径是「给不懂行的人看」——先说什么感觉、上哪儿见，最后才是名字 */
-  .aboutp{margin:2px 0 8px;font-size:12.5px;line-height:1.65;color:var(--ink)}
-  .aboutp.dim{color:var(--ink3);font-size:11.5px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
-  .aboutrow{display:flex;gap:8px;font-size:12px;line-height:1.55;color:var(--ink2);margin-bottom:5px}
-  .aboutlab{flex:0 0 auto;color:var(--ink3);font-size:11px;letter-spacing:.06em;padding-top:1px}
 
   /* modal */
   .modal{
@@ -401,7 +446,7 @@
     #museum{width:min(88vw,360px);transform:translateX(-104%);
             transition:transform .22s ease;box-shadow:0 14px 44px rgba(0,0,0,.38)}
     body.mobM #museum{transform:none}
-    body.museum-mode .hud, body.browse-mode .hud{left:14px}   /* 抽屉不再常驻，HUD 靠左即可 */
+    body.museum-mode .hud, body.browse-mode .hud, body.minerals-mode .hud, body.specimens-mode .hud{left:14px}   /* 抽屉不再常驻，HUD 靠左即可 */
     /* ── 抽屉遮罩 ── */
     #mobScrim{position:fixed;inset:42px 0 0 0;z-index:25;background:rgba(0,0,0,.36);display:none}
     body.mobL #mobScrim, body.mobR #mobScrim, body.mobM #mobScrim{display:block}
@@ -413,24 +458,31 @@
       font:600 12.5px/1 "Noto Sans SC",sans-serif;letter-spacing:.04em;
       box-shadow:0 6px 22px rgba(0,0,0,.4);cursor:pointer;user-select:none;-webkit-user-select:none;
     }
-    .mobfab.on{border-color:var(--acc);background:var(--acc);color:#fff}
+    .mobfab.on{border-color:var(--accent);background:var(--accent);color:#fff}
     #mobFabL{left:14px}
     #mobFabR{right:14px}
     #mobFabM{left:14px}
-    body:not(.museum-mode):not(.browse-mode) #mobFabL,
-    body:not(.museum-mode):not(.browse-mode) #mobFabR{display:flex}
+    body:not(.museum-mode):not(.browse-mode):not(.minerals-mode):not(.specimens-mode) #mobFabL,
+    body:not(.museum-mode):not(.browse-mode):not(.minerals-mode):not(.specimens-mode) #mobFabR{display:flex}
     body.museum-mode #mobFabM{display:flex}
-    /* ── 顶栏收紧（375px 预算：12+63+115+110+26+24 ≈ 350px）── */
+    /* ── 顶栏收紧（375px 预算：三页签 170 + 工具 102 + 主题 24 + 间距 ≈ 320px）── */
     .topbar{padding:0 6px;gap:6px}
     .tb-brand{gap:5px}
     .tb-brand span{display:none}                 /* 英文副标收起 */
     .tb-sep{display:none}
     .ptab{padding:4px 6px;font-size:12px}
-    .tbtn{width:26px}
+    .tbtn{width:26px;min-width:26px}
     /* 键盘/触屏提示抬到悬浮钮上方，不再重叠 */
     .hint{max-width:calc(100vw - 40px);font-size:10px;
           bottom:calc(58px + env(safe-area-inset-bottom,0px))}
-    #browse{padding:12px 12px 40px}
+    #browse, #mineralView, #specimenView{padding:12px 12px 40px}
+    .mpgrid{grid-template-columns:1fr}
+  }
+  @media (max-width:480px){
+    .tb-brand{display:none}                      /* 375px：三页签 + 工具 + 主题优先占满 */
+    .tbtn{width:24px;min-width:24px}
+    .ptab{padding:4px 5px;font-size:11.5px}
+    .topbar{gap:4px}
   }
 
 </style>
@@ -441,8 +493,9 @@
     <div class="tb-brand"><b>晶体世界</b><span>Crystal World</span></div>
     <div class="tb-sep"></div>
     <nav class="tb-pages" id="tbPages">
-      <button class="ptab" type="button" data-page="browse">晶体一览</button>
-      <button class="ptab" type="button" data-page="mineral">矿物页</button>
+      <button class="ptab on" type="button" data-page="minerals">矿物一览</button>
+      <button class="ptab" type="button" data-page="forms">晶形一览</button>
+      <button class="ptab" type="button" data-page="specimens">标本一览</button>
     </nav>
     <div class="tb-spacer"></div>
     <nav class="tb-tools" id="tbTools">
@@ -478,19 +531,8 @@
       <div class="secbody"><div class="mlist" id="minerals"></div></div>
     </div>
 
-    <!-- 认识它：给不懂行的人看的通俗介绍 + 产地。结晶学参数放右上的「数据」里 -->
-    <div class="sec" data-sec="about">
-      <h3><button class="fold" type="button" aria-expanded="true">认识它 <span style="text-transform:none;letter-spacing:0">About</span></button></h3>
-      <div class="secbody">
-        <dl class="kv" id="aboutKV"></dl>
-        <p class="aboutp" id="aboutZh"></p>
-        <div class="aboutrow"><span class="aboutlab">哪儿能见到</span><span id="aboutWhere"></span></div>
-        <div class="aboutrow"><span class="aboutlab">有多硬</span><span id="aboutHard"></span></div>
-        <div class="aboutrow"><span class="aboutlab">怎么认</span><span id="aboutSpot"></span></div>
-        <p class="aboutp dim" id="aboutIntro"></p>
-        <button class="btn" id="aboutLoc" type="button" style="display:none;width:100%;margin-top:8px">产地晶习 · 不同产地怎么长 ›</button>
-      </div>
-    </div>
+    <!-- 晶形台左栏入口：科普/产地/全部晶形与标本都在矿物档案里（原「认识它」已移入矿物档案） -->
+    <button class="wbentry" id="wbProfile" type="button" title="看该矿物的矿物档案">矿物档案 ›<small id="wbProfileSub"></small></button>
 
     <div class="sec" data-sec="hab">
       <h3><button class="fold" type="button" aria-expanded="true">外形 <span style="text-transform:none;letter-spacing:0">Habit</span></button></h3>
@@ -526,8 +568,8 @@
         </div>
         <div class="swarning" id="exHint">最多 6 个（含主晶体）。拖动只改位置，不改变结晶学参数。<br>摆放：逐颗拖动位置；锁定：整组作为刚体一起转。</div>      </div>
     </div>
-    <!-- 场景节已随「两页分工」移除：晶体台固定 void 摄影棚底、悬浮展示；
-         场景/贴台/基岩/自然摆放是标本页的表现力功能（展柜控制栏）。 -->
+    <!-- 晶形台的场景配置在右栏「场景」节（与标本展柜同一套：空白影棚 / 全黑悬浮 / 木台 / 白台 / 玻璃台、
+         灯组、世界系射灯打灯、投影倒影、展台）；基岩/基座仍只在标本组合数据里用。 -->
   </aside>
 
   <main class="stage" id="stage">
@@ -537,8 +579,8 @@
     <div class="hint" id="hint"></div>
     <div id="museum" style="display:none">
       <div class="mhead">
-        <button class="btn" id="mBack" type="button">← 返回晶体一览</button>
-        <b id="mTitle">矿物志</b>
+        <button class="btn" id="mBack" type="button">← 标本一览</button>
+        <b id="mTitle">标本展柜</b>
       </div>
       <!-- 展柜控制栏：标本页专属的表现力操作（场景/灯组/姿态/转台/透明度微调）。
            晶体台只研究外形，这些都在这里——两页分工的另一半。 -->
@@ -585,11 +627,29 @@
       <div class="mtext" id="mText"></div>
       <div class="mfeat" id="mFeat"></div>
       <div class="msrc" id="mSrc"></div>
-      <button class="btn" id="mLoad" type="button" style="width:100%">在造型台打开 →</button>
+      <button class="btn" id="mLoad" type="button" style="width:100%">在晶形一览查看 →</button>
     </div>
     <div id="browse" style="display:none">
-      <div class="ghead"><b>晶体一览</b><span>Crystal Overview — 点晶体卡在造型台打开；点矿物名进矿物页</span></div>
+      <div class="ghead"><b>晶形一览</b><span>Form Gallery — 点外形卡进入晶形台；点矿物名看矿物档案</span></div>
       <div class="ggrid" id="browseGrid"></div>
+    </div>
+    <div id="mineralView" style="display:none">
+      <div id="minListWrap">
+        <div class="ghead"><b>矿物一览</b><span>Mineral Overview — 点矿物卡看矿物档案</span></div>
+        <div class="ggrid" id="minGrid"></div>
+      </div>
+      <div id="minProfile" style="display:none">
+        <div class="ghead mphead">
+          <button class="btn" id="mpBack" type="button">← 矿物一览</button>
+          <b id="mpTitle"></b><span id="mpSub"></span>
+        </div>
+        <div id="mpBody"></div>
+      </div>
+    </div>
+    <div id="specimenView" style="display:none">
+      <div class="ghead"><b>标本一览</b><span id="specSub"></span></div>
+      <div class="ggrid" id="specGrid"></div>
+      <div class="gfoot" id="specFoot"></div>
     </div>
   </main>
 
@@ -626,13 +686,44 @@
       </div>
     </div>
 
+    <div class="sec" data-sec="scene">
+      <h3><button class="fold" type="button" aria-expanded="true">场景 <span style="text-transform:none;letter-spacing:0">Scene</span></button></h3>
+      <div class="secbody">
+        <div class="bsrow"><span>背景</span><div class="btns" id="stScenes"></div></div>
+        <div id="stEnv">
+          <div class="bsrow"><span>灯组</span><div class="btns" id="stRigs"></div></div>
+          <div class="mrow">
+            <label class="ck"><input type="checkbox" id="stOn0"> 主灯</label>
+            <label class="ck"><input type="checkbox" id="stOn1"> 轮廓灯</label>
+            <label class="ck"><input type="checkbox" id="stOn2"> 补灯</label>
+            <label class="ck"><input type="checkbox" id="stOn3"> 后侧灯</label>
+          </div>
+          <div class="bsrow"><span>打灯</span><div class="btns" id="stLamp"></div></div>
+          <div class="srow"><span>方位角 <b id="stAzVal" class="val"></b></span><input type="range" id="stAz" min="-180" max="180" step="1"></div>
+          <div class="srow"><span>高度角 <b id="stElVal" class="val"></b></span><input type="range" id="stEl" min="8" max="88" step="1"></div>
+          <div class="srow"><span>灯距 <b id="stDistVal" class="val"></b></span><input type="range" id="stDist" min="30" max="150" step="5"></div>
+          <div class="srow"><span>环境亮度 <b id="stAmbVal" class="val"></b></span><input type="range" id="stAmb" min="30" max="300" step="5"></div>
+          <div class="mrow">
+            <label class="ck"><input type="checkbox" id="stShadow"> 投影 Shadow</label>
+            <label class="ck"><input type="checkbox" id="stRefl"> 台面倒影 Reflection</label>
+          </div>
+          <div class="srow"><span>台面尺寸 <b id="stPedVal" class="val"></b></span><input type="range" id="stPedSize" min="50" max="200" step="5"></div>
+          <div class="mrow">
+            <label class="ck"><input type="checkbox" id="stRest"> 自然摆放 Rest</label>
+            <label class="ck"><input type="checkbox" id="stBack"> 背板 Backboard</label>
+          </div>
+        </div>
+        <div class="swarning" id="stHint"></div>
+      </div>
+    </div>
+
     <div class="sec" data-sec="light">
       <h3><button class="fold" type="button" aria-expanded="true">光照 <span style="text-transform:none;letter-spacing:0">Light</span></button></h3>
       <div class="secbody">
         <div class="srow"><span>调灯</span><span class="btns" id="lampTabs"></span></div>
         <div class="srow"><span>方位角 <b id="lightAzVal" class="val"></b></span><input type="range" id="lightAz" min="-180" max="180" step="1"></div>
         <div class="srow"><span>高度角 <b id="lightElVal" class="val"></b></span><input type="range" id="lightEl" min="-30" max="88" step="1"></div>
-        <div class="swarning">滑杆调当前选中的灯（主光/轮廓光/补光各自独立，调整后换场景也保留）。光源固定在世界坐标：转动晶体时，反射内容会随之扫过各晶面。</div>
+        <div class="swarning" id="lightHint">滑杆调当前选中的灯（主光/轮廓光/补光各自独立，调整后换场景也保留）。光源固定在世界坐标：转动晶体时，反射内容会随之扫过各晶面。</div>
       </div>
     </div>
 
@@ -856,9 +947,10 @@ const KEY_EXPO = 0.55;
 const FILL_GAIN = 1.6;
 /* 环境亮度（state.envGain，默认 1）：全局曝光增益——场景通道与晶体通道的 uExpo、2D 兜底的 EXPO
    都乘它。展馆渲染以前一个亮度参数都没有：台面材质（floor 0.05 / gain 1.6）写死在源码里，
-   "整体环境不亮"只能改源码。滑杆在标本页的展柜栏里，所以只在标本页生效（晶体台不受影响）。
+   "整体环境不亮"只能改源码。滑杆在标本页的展柜栏与晶形台「场景」节（选展馆场景时）都有。
+   只在展馆场景里生效：空白影棚（void）与 2D 照片背景不受影响。
    默认值 1 时与 Python 复刻层的 EXPO 仍然逐位一致。 */
-const envK = () => (state.museum && state.envGain != null ? state.envGain : 1);
+const envK = () => ((state.museum || state.bg === "black" || state.bg === "wood" || state.bg === "white" || state.bg === "glass") && state.envGain != null ? state.envGain : 1);
 /* 高光带本色的判据（GL_FS 与 shadeFace 同用这两个数）：本体亮度 < TINT_LO 保持纯白高光，
    > TINT_HI 高光带本色，中间平滑过渡。 */
 const TINT_LO = 0.15, TINT_HI = 0.45;
@@ -978,6 +1070,35 @@ function backdropRnd(seed) { let s = seed >>> 0; return () => { s = (s * 1664525
    focus = [fx, fy]：图片里的相对位置对到画布同一相对位置——把 fy 设成"桌面所在行"，
    桌面线就永远钉在 fy×画布高，任何窗口比例下贴桌都不会漂。 */
 const BG_IMGS = /*__BGIMGS__*/ null;
+/* ── 实拍照片 ─────────────────────────────────────────────────────────────
+   28 张 CC 授权实拍（18 张矿物封面 + 10 张产地标本；源文件 src/photos/*.jpg，由 make-app.mjs
+   以 data URL 内联，键 = 文件名）。元数据在 DATA.minerals[].photo / localities[].photo：
+   { file, caption, credit, license, url, ref? }。缺图时一律回退 renderThumb + 「示意渲染」角标。 */
+const PHOTOS = /*__PHOTOS__*/ null;
+const photoSrc = (p) => (p && p.file && PHOTOS && PHOTOS[p.file]) || null;
+function badgeEl(text, cls) {
+  const b = document.createElement("span");
+  b.className = "gbadge" + (cls ? " " + cls : "");
+  b.textContent = text;
+  return b;
+}
+/* 实拍缩略图容器：有图 → <img>（photo.ref 参考照再加「参考照」角标）；无图 → fallback() 渲染图 + 「示意渲染」 */
+function photoThumb(p, alt, cls, fallback) {
+  const box = document.createElement("div");
+  box.className = "gthumb" + (cls ? " " + cls : "");
+  const src = photoSrc(p);
+  if (src) {
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = alt || "";
+    box.appendChild(img);
+    if (p.ref) box.appendChild(badgeEl("参考照", "ref"));
+  } else {
+    box.appendChild(fallback());
+    box.appendChild(badgeEl("示意渲染"));
+  }
+  return box;
+}
 const BG_IMG_ELS = {};
 function bgImgEl(id) {
   if (!BG_IMGS || !BG_IMGS[id] || typeof Image !== "function") return null;
@@ -1335,6 +1456,13 @@ function museSetLamp(sel, az, el) {
   MW.user[i] = true;
   draw();
 }
+/* 建立世界系灯位（展柜进页与晶形台选展馆场景共用）：基准 = 造型台那个 9° 俯视机位 r0 */
+function museumMWInit() {
+  const hv = (habit().view && habit().view.yaw) || 0;
+  MW = { r0: qToMat(qNorm(qMul(Q_VIEW, qAxis(0, 0, 1, hv * Math.PI / 180)))), dirs: LIGHTS.map(l => l.dir.slice()), user: LIGHTS.map(() => false) };
+  museRigReset();
+  return MW;
+}
 
 const state = {
   system: "all",
@@ -1350,9 +1478,9 @@ const state = {
   luster: null,
   transp: null,        // 通透度档位：opaque / transl / clear / custom
   alpha: null,         // 实际通透度 0–1
-  bg: "void",          // 晶体台固定中性摄影棚底（场景选择已移到标本页）；标本页会按产地覆盖
-  bgPicked: true,      // 晶体台无场景可选，永远"钉住"在 void
-  onTable: false,      // 贴台/落桌是标本页的表现力功能，晶体台悬浮展示
+  bg: "void",          // 默认空白影棚；晶形台「场景」节可选展馆场景（black/wood/white/glass），标本页按产地覆盖
+  bgPicked: true,      // 标本页场景由产地/用户选定（历史字段，保留兼容）
+  onTable: false,      // 贴台：展馆场景与标本页恒贴台，空白影棚悬浮展示
   restPose: true,      // 3D 桌面上「自然摆放」（标本页纸面场景用；晶体台无桌面恒直立）
   base: "none",        // 基岩/底座：none / slab / geode / wood
   inclusion: "none",   // 默认无：内含物由用户主动开启
@@ -3778,7 +3906,7 @@ function scQuadOut(arr, quad, n, uv) {
    展台物理尺寸固定（底板 60×45cm、背板高 50cm），换算成世界单位生成——
    任何标本的展台都真实地远大于标本（用户："你见过比展品小的展台吗"）。 */
 function specSizeCM() {
-  const m = museumMineral(), loc = museumLoc();
+  const m = museumMineral() || mineral(), loc = museumLoc();
   return (loc && loc.setup && loc.setup.sizeCM) || (m && m.sizeCM) || 10;
 }
 function specHalfW() {          // 组合的世界渲染半宽（主晶 + extras，xz 平面）
@@ -5835,41 +5963,6 @@ function renderTransp() {
     : `当前：<b>${state.transp === "custom" ? "自定义" : (transpById(state.transp) || {}).zh}</b>，透明度 ${transparency}%（不透明度 ${Math.round((state.alpha == null ? 1 : state.alpha) * 100)}%）。透明度越高，晶体后方的标尺越清楚。`;
 }
 
-/* 「认识它」：矿物科普块。优先级：名字 → 一句话是什么 → 哪儿能见到 → 硬度 → 怎么认。
-   结晶学参数（晶系/晶胞/面角）不放这里，那是右上的「数据」面板的职责。 */
-function renderAbout() {
-  const kv = document.getElementById("aboutKV");
-  const zh = document.getElementById("aboutZh");
-  const m = mineral(), a = m.about || null;
-  if (kv) {
-    const rows = [
-      ["名称", `${m.zh} · ${m.en}`],
-      ["化学式", m.formula],
-      ["晶系", `${systemName(m.system)}（点群 ${m.pointGroup}）`],
-      ["光泽", (LUSTERS[m.luster] || {}).zh || "玻璃"],
-      ["通透", (TRANSP.find(t => t.id === defaultTransp(m)) || {}).zh || "半透明"],
-    ];
-    kv.innerHTML = "";
-    for (const [k, v] of rows) {
-      const dt = document.createElement("dt"); dt.textContent = k;
-      const dd = document.createElement("dd"); dd.textContent = v;
-      kv.appendChild(dt); kv.appendChild(dd);
-    }
-  }
-  if (zh) zh.textContent = a ? a.zh : (m.intro || {}).zh || "";
-  const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-  set("aboutWhere", a ? a.where : "—");
-  set("aboutHard", a ? a.hard : "—");
-  set("aboutSpot", a ? a.spot : "—");
-  set("aboutIntro", (m.intro || {}).zh || "");
-  const lb = document.getElementById("aboutLoc");
-  if (lb) {
-    const has = !!(m.localities && m.localities.length);
-    lb.style.display = has ? "" : "none";
-    if (has) lb.onclick = () => { location.hash = "#/m/" + m.id; applyRoute(); };
-  }
-}
-
 function renderInclusions() {
   const sel = document.getElementById("incSel");
   if (!sel) return;
@@ -5922,6 +6015,13 @@ function renderLight() {
   const av = document.getElementById("lightAzVal"), ev = document.getElementById("lightElVal");
   if (av) av.textContent = lampAzOf(sel) + "°";
   if (ev) ev.textContent = lampElOf(sel) + "°";
+  // 晶形台选了展馆场景：灯位由「场景 › 打灯」（世界系射灯）接管，影棚六灯滑杆禁用并给出提示
+  const envOn = studioEnvOn();
+  az.disabled = envOn; el.disabled = envOn;
+  const lh = document.getElementById("lightHint");
+  if (lh) lh.textContent = envOn
+    ? "当前是展馆场景：灯位由上方「场景 › 打灯」调节（世界系射灯，灯钉在展台四周）。切回「空白影棚」后用这里调影棚六灯。"
+    : "滑杆调当前选中的灯（主光/轮廓光/补光各自独立，调整后换场景也保留）。光源固定在世界坐标：转动晶体时，反射内容会随之扫过各晶面。";
   // 调灯三档：滑杆调谁一目了然（主光/轮廓光/补光）
   const tabs = document.getElementById("lampTabs");
   if (tabs) {
@@ -5930,6 +6030,7 @@ function renderLight() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "btn" + (sel === i ? " on" : "");
+      b.disabled = envOn;
       b.textContent = name;
       b.onclick = () => { state.lightSel = i; renderLight(); };
       tabs.appendChild(b);
@@ -6182,15 +6283,12 @@ function bindExtras() {
   }
 }
 
-/* ── 两窗体结构 + 浏览模式（晶体一览）──────────────────────────
-   只有两个窗体：
-     A. 晶体一览（主页）= 造型台工作区。3D 视口 + 左右面板；
-        顶栏「晶体一览」铺开卡片墙（浏览模式，选完收起），「矿物页」进附属页。
-     B. 矿物页（附属页）= 认识它 + 产地晶习组合 + 讲解来源，随时进出。
-   卡片墙不是第三个页面——它只是主页的一层选单（盖在视口上，选完即收）。
-   路由：#/browse（主页浏览模式）｜#/studio（工作区）｜#/m/<矿物>[/<产地>]（矿物页）。
-   旧式深链 #mineral=x&loc=y 自动重定向。 */
-state.museum = null;   // 矿物页状态 { mineralId, locId }（造型台/浏览模式时为 null）
+/* ── 三栏目结构：矿物一览 / 晶形一览 / 标本一览 ─────────────────────
+   A. 矿物一览（默认首页 #/minerals）：18 张矿物卡 + 矿物档案 #/minerals/<矿>；只看信息，不动主 GL 状态。
+   B. 晶形一览（#/forms）：66 张外形卡墙（总览层）+ 晶形台 #/forms/<矿>/<外形>（原造型台三栏）。
+   C. 标本一览（#/specimens）：按矿物分组（.bhead 组头 → 矿物档案）的 10 件产地标本实拍卡墙 + 3D 展柜 #/specimens/<矿>[/<产地>]（原矿物页展柜）。
+   旧路由 #/browse、#/studio、#/m/... 与旧式深链 #mineral=x&loc=y 自动重定向。 */
+state.museum = null;   // 展柜状态 { mineralId, locId }（其他视图为 null）
 
 function museumMineral() { return state.museum && DATA.minerals.find(x => x.id === state.museum.mineralId); }
 function museumLoc() {
@@ -6203,6 +6301,9 @@ function museumLoc() {
 let CARRY_COMBO = false;
 function resetStudio() {
   state.bg = "void"; state.onTable = false; state.base = "none"; state.restPose = true;
+  // 展馆场景的设置（环境亮度/射灯开关/投影/倒影/灯距/台面尺寸）不跨页残留
+  state.envGain = 1; state.museShadow = true; state.museRefl = true; state.pedScale = 1; state.lampDistCM = 70;
+  state.lampOn = [true, true, true, true]; state.lampKeep = [0, 0, 0, 0]; state.museLampSel = 0;
   state.axes = true; state.edges = true; state.striations = true; state.turntable = false;
   state.locAmbK = null; state.matrixCol = null; state.locTransp = null; state.locRig = null; state.locSink = null; state.locMound = null; state.locAlpha = null; state.backboard = false;
   state.extras = []; state.extraSel = -1; state.groupYaw = 0;
@@ -6214,21 +6315,22 @@ function resetStudio() {
   rebuildGeometry();
 }
 
-/* 矿物页（附属窗体）：默认显示代表晶体，选产地载入组合 */
+/* 标本展柜（#/specimens/<矿>[/<产地>]）：默认显示代表晶体，选产地载入组合 */
 function enterMineralPage(mineralId, locId) {
   const m = DATA.minerals.find(x => x.id === mineralId);
-  if (!m) { location.hash = "#/studio"; return; }
+  if (!m) return redirectHash("#/specimens");
   /* 展台是标本照：进页一律退出演示并复位双晶状态。
      造型台里拖过拆解滑杆、点过"只看 A/B"、跑过双晶演示或生成演示，状态都留在 state 里，
      旧版只在 resetStudio()（离开矿物页）复位，进展台时原样带过来——展台上的双晶就是拆开的或单体的。 */
   if (GEN) genDemoStop();
   state.twinStep = null; applyTwinStep();   // 退出演示：还原进演示前的 alpha/transp/twinTint/twinShow
   state.twinShow = "both"; state.twinSplit = 0;
+  // 展馆场景设置每次进标本页都从默认起：不把晶形台「场景」节里调过的环境亮度/射灯/展台设置带进标本展柜
+  state.envGain = 1; state.museShadow = true; state.museRefl = true; state.pedScale = 1; state.lampDistCM = 70;
+  state.lampOn = [true, true, true, true]; state.lampKeep = [0, 0, 0, 0]; state.museLampSel = 0; state.backboard = false;
   state.museum = { mineralId: m.id, locId: locId || null };
-  document.body.classList.add("museum-mode");
-  document.body.classList.remove("browse-mode");
-  document.getElementById("museum").style.display = "";
-  document.getElementById("browse").style.display = "none";
+  setViewMode("museum");
+  markPtab("specimens");
   resize();
   selectMineral(m.id);
   const loc = locId ? (m.localities || []).find(l => l.id === locId) : null;
@@ -6298,9 +6400,7 @@ function enterMineralPage(mineralId, locId) {
   // 展馆灯光：从这一刻起灯钉在展台上（世界系 = 进页视角下的展台系），转台只转标本 + 展台
   // 基准机位取造型台那个 9° 俯视（灯组 SCENE_RIGS 是按它定义的"左上前方"），而不是矿物页的 23°：
   // 否则主灯在世界系里被抬到 51° 高度，俯视时晶体顶面直接打爆。这样主灯离台面约 37°，是展柜射灯的常规角度。
-  const hv = (habit().view && habit().view.yaw) || 0;
-  MW = { r0: qToMat(qNorm(qMul(Q_VIEW, qAxis(0, 0, 1, hv * Math.PI / 180)))), dirs: LIGHTS.map(l => l.dir.slice()), user: LIGHTS.map(() => false) };
-  museRigReset();
+  museumMWInit();
   rebuildGeometry();
   syncPanels(); renderExtras(); renderMuseum(); draw();
 }
@@ -6308,7 +6408,9 @@ function renderMuseum() {
   const m = museumMineral();
   if (!m) return;
   const loc = museumLoc();
-  document.getElementById("mTitle").textContent = `${m.zh} · 矿物页`;
+  document.getElementById("mTitle").textContent = loc
+    ? (loc.title ? loc.title + " · " + m.zh : m.zh + " · " + loc.zh)
+    : m.zh + " · 代表晶体";
   const list = document.getElementById("mList");
   list.innerHTML = "";
   for (const l of (m.localities || [])) {
@@ -6316,7 +6418,7 @@ function renderMuseum() {
     b.type = "button";
     b.className = "mitem" + (loc && l.id === loc.id ? " on" : "");
     b.innerHTML = `<div class="loc">${l.zh}</div><div class="sty">${l.en} · ${l.styleZh || l.style || ""}</div>`;
-    b.onclick = () => { location.hash = "#/m/" + m.id + "/" + l.id; applyRoute(); };
+    b.onclick = () => { location.hash = "#/specimens/" + m.id + "/" + l.id; applyRoute(); };
     list.appendChild(b);
   }
   const text = document.getElementById("mText");
@@ -6337,15 +6439,17 @@ function renderMuseum() {
   } else {
     text.textContent = (m.intro || {}).zh || "";
     feat.innerHTML = "";
-    src.textContent = (m.localities && m.localities.length) ? "左侧选择产地，载入该产地的典型晶习组合。" : "产地条目筹备中。";
+    src.textContent = (m.localities && m.localities.length) ? "左侧选择产地，载入该产地的典型晶习组合。" : "产地标本筹备中 — 当前展示代表晶体。";
   }
   renderMuseumRig();
 }
-/* 矿物页灯位滑杆当前值的来源：直接读世界系灯位 MW.dirs（滑杆读数 = 灯在展台周围的角度）。 */
-function renderMuseLamps() {
+/* 打灯滑杆当前值的来源：直接读世界系灯位 MW.dirs（滑杆读数 = 灯在展台周围的角度）。
+   p 是控件前缀：标本展柜 = "ms"（msLamp/msAz/…），晶形台场景节 = "st"（stLamp/stAz/…）。 */
+function renderMuseLamps(p) {
+  p = p || "ms";
   const sel = state.museLampSel || 0;
   const di = MUSE_LAMPS[sel];                 // 射灯序号 → LIGHTS 下标（后侧灯是第六盏）
-  const tabs = document.getElementById("msLamp");
+  const tabs = document.getElementById(p + "Lamp");
   if (tabs) {
     tabs.innerHTML = "";
     MUSE_LAMP_NAMES.forEach((name, i) => {
@@ -6353,7 +6457,7 @@ function renderMuseLamps() {
       b.type = "button";
       b.className = "btn" + (sel === i ? " on" : "");
       b.textContent = name;
-      b.onclick = () => { state.museLampSel = i; renderMuseLamps(); };
+      b.onclick = () => { state.museLampSel = i; renderMuseLamps(p); };
       tabs.appendChild(b);
     });
   }
@@ -6365,12 +6469,12 @@ function renderMuseLamps() {
     if (lab) lab.textContent = fmt(val);
     el.oninput = () => { const v = Number(el.value); if (lab) lab.textContent = fmt(v); apply(v); };
   };
-  bind("msAz", ang.az, v => v + "°", v => museSetLamp(sel, v, museDirAngles(MW.dirs[di]).el));
-  bind("msEl", ang.el, v => v + "°", v => museSetLamp(sel, museDirAngles(MW.dirs[di]).az, v));
-  bind("msDist", Math.round(state.lampDistCM || 70), v => v + " cm", v => { state.lampDistCM = v; draw(); });
+  bind(p + "Az", ang.az, v => v + "°", v => museSetLamp(sel, v, museDirAngles(MW.dirs[di]).el));
+  bind(p + "El", ang.el, v => v + "°", v => museSetLamp(sel, museDirAngles(MW.dirs[di]).az, v));
+  bind(p + "Dist", Math.round(state.lampDistCM || 70), v => v + " cm", v => { state.lampDistCM = v; draw(); });
   // 环境亮度：全局曝光增益（场景 + 晶体两条 GL 通道的 uExpo 与 2D 兜底都乘它），默认 100%
-  bind("msAmb", Math.round((state.envGain == null ? 1 : state.envGain) * 100), v => v + "%", v => { state.envGain = v / 100; draw(); });
-  const sh = document.getElementById("msShadow"), rf = document.getElementById("msRefl");
+  bind(p + "Amb", Math.round((state.envGain == null ? 1 : state.envGain) * 100), v => v + "%", v => { state.envGain = v / 100; draw(); });
+  const sh = document.getElementById(p + "Shadow"), rf = document.getElementById(p + "Refl");
   if (sh) { sh.checked = state.museShadow !== false; sh.onchange = () => { state.museShadow = sh.checked; draw(); }; }
   if (rf) { rf.checked = state.museRefl !== false; rf.onchange = () => { state.museRefl = rf.checked; draw(); }; }
 }
@@ -6551,9 +6655,109 @@ function renderMuseumRig() {
     };
   }
 }
-/* ── 浏览模式（晶体一览卡片墙）：主页的一层选单，不是独立页面 ──
-   卡片到「晶体」粒度：12 矿物 × 全部外形/双晶 ≈ 30+ 张，按矿物分组；
-   点晶体卡 → 在造型台打开；点矿物名 → 矿物页。缩略图只渲染一次。 */
+/* ── 晶形台「场景」节：把标本展柜那套环境配置接回晶形台 ─────────────────────
+   void（默认）= 空白影棚：相机系影棚六灯，右栏「光照」滑杆调；
+   black / wood / white / glass = 展馆场景：与标本展柜完全同一套——世界系射灯 MW（灯钉在展台四周，
+   转晶体灯不动）、灯组（标准/展示灯）、四盏射灯开关、打灯滑杆、灯距、环境亮度、投影/倒影、
+   3D 展台（台面尺寸/自然摆放/背板）。状态存在同一份 state 里，画的是同一条渲染管线。 */
+const STUDIO_ENV_BGS = ["black", "wood", "white", "glass"];
+function studioEnvOn() { return !state.museum && STUDIO_ENV_BGS.includes(state.bg); }
+function setStudioScene(id) {
+  state.bg = id;
+  if (id === "void") {
+    state.onTable = false; state.base = "none"; state.backboard = false;
+    MW = null;                                  // 回到相机灯
+    applySceneLights("void");
+  } else {
+    state.onTable = true;
+    state.lightMove = false;                    // 展馆灯在世界系，相机灯绕行不适用
+    applySceneLights(state.locRig || id);
+    if (!MW) museumMWInit();                    // 已有世界系灯位（切场景）→ applySceneLights 里 museRigReset 保留手调过的灯
+  }
+  rebuildGeometry();                            // 自然摆放 / 贴台随场景重烤
+  syncPanels(); draw();
+}
+function renderStudioScene() {
+  const scenes = document.getElementById("stScenes");
+  if (!scenes) return;
+  scenes.innerHTML = "";
+  for (const [id, zh] of [["void", "空白影棚"], ["black", "全黑悬浮"], ["wood", "木质展台"], ["white", "白色展台"], ["glass", "玻璃展台"]]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn" + (state.bg === id ? " on" : "");
+    b.textContent = zh;
+    b.onclick = () => setStudioScene(id);
+    scenes.appendChild(b);
+  }
+  const envOn = studioEnvOn();
+  const box = document.getElementById("stEnv");
+  if (box) box.style.display = envOn ? "" : "none";
+  const hint = document.getElementById("stHint");
+  if (hint) hint.textContent = envOn
+    ? "展馆场景：与标本展柜同一套世界系射灯（灯钉在展台四周，转晶体时灯位不动）。「光照」节的影棚滑杆此时停用，改用这里的「打灯」。"
+    : "空白影棚：影棚六灯在「光照」节调节。选全黑悬浮 / 木质 / 白色 / 玻璃即进入展馆布光与 3D 展台。";
+  if (!envOn) return;
+  const rigs = document.getElementById("stRigs");
+  if (rigs) {
+    rigs.innerHTML = "";
+    for (const [id, zh] of [[null, "标准"], ["showcase", "展示灯"]]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn" + ((state.locRig || null) === id ? " on" : "");
+      b.textContent = zh;
+      b.onclick = () => {
+        state.locRig = id;
+        applySceneLights(id || state.bg);
+        renderStudioScene(); renderLight(); draw();
+      };
+      rigs.appendChild(b);
+    }
+  }
+  // 四盏射灯独立开关（同展柜栏：关=强度置零+灯模不画，开=恢复存档强度）
+  for (let i = 0; i < MUSE_LAMPS.length; i++) {
+    const el = document.getElementById("stOn" + i);
+    if (!el) continue;
+    el.checked = state.lampOn[i];
+    el.onchange = () => {
+      state.lampOn[i] = el.checked;
+      const li = MUSE_LAMPS[i];
+      if (!el.checked) { state.lampKeep[i] = LIGHTS[li].inten; LIGHTS[li].inten = 0; }
+      else if (LIGHTS[li].inten === 0) LIGHTS[li].inten = state.lampKeep[i] || 0.3;
+      LIGHT_SUM = LIGHTS.reduce((a, L) => a + L.inten, 0);
+      LIGHT_SPEC_SUM = LIGHTS.reduce((a, L) => a + L.inten * L.spec, 0);
+      draw();
+    };
+  }
+  if (MW) renderMuseLamps("st");
+  const ped = document.getElementById("stPedSize");
+  if (ped) {
+    ped.value = String(Math.round((state.pedScale || 1) * 100));
+    const lab = document.getElementById("stPedVal");
+    if (lab) lab.textContent = ped.value + "%";
+    ped.oninput = () => {
+      state.pedScale = Number(ped.value) / 100;
+      const l2 = document.getElementById("stPedVal");
+      if (l2) l2.textContent = ped.value + "%";
+      draw();
+    };
+  }
+  const pedScene = state.bg === "wood" || state.bg === "white" || state.bg === "glass";
+  const rest = document.getElementById("stRest");
+  if (rest) {
+    rest.checked = state.restPose;
+    rest.disabled = !pedScene;                  // 有台才谈自然摆放；全黑悬浮恒直立
+    rest.onchange = () => { state.restPose = rest.checked; rebuildGeometry(); draw(); };
+  }
+  const back = document.getElementById("stBack");
+  if (back) {
+    back.checked = state.backboard;
+    back.disabled = !pedScene;                  // 背板 = 展台配件
+    back.onchange = () => { state.backboard = back.checked; draw(); };
+  }
+}
+/* ── 晶形一览总览（#/forms 卡片墙）：造型台之外的一层选单 ──
+   卡片到「晶形」粒度：18 矿物 × 全部外形/双晶 = 66 张，按矿物分组；
+   点外形卡 → 进晶形台（#/forms/<矿>/<外形>）；点矿物名 → 矿物档案（#/minerals/<矿>）。缩略图只渲染一次。 */
 let browseBuilt = false;
 function renderBrowse() {
   if (browseBuilt) return;
@@ -6564,15 +6768,16 @@ function renderBrowse() {
     const head = document.createElement("button");
     head.type = "button";
     head.className = "bhead";
-    head.title = m.zh + " — 进入矿物页";
-    head.innerHTML = `<b>${m.zh}</b><span>${m.en} · ${m.formula}</span><i>${systemName(m.system)}${(m.localities || []).length ? " · " + m.localities.length + " 产地" : ""} · 矿物页 ›</i>`;
-    head.onclick = () => { location.hash = "#/m/" + m.id; applyRoute(); };
+    head.dataset.mineral = m.id;
+    head.title = m.zh + " — 看矿物档案";
+    head.innerHTML = `<b>${m.zh}</b><span>${m.en} · ${m.formula}</span><i>${systemName(m.system)}${m.habits.length ? " · " + m.habits.length + " 种晶形" : ""} · 矿物档案 ›</i>`;
+    head.onclick = () => { location.hash = "#/minerals/" + m.id; applyRoute(); };
     grid.appendChild(head);
     for (const h of m.habits) {
       const card = document.createElement("button");
       card.type = "button";
       card.className = "bcard";
-      card.title = `${m.zh} · ${h.zh} — 在造型台打开`;
+      card.title = `${m.zh} · ${h.zh} — 在晶形一览打开`;
       const thumb = document.createElement("div");
       thumb.className = "gthumb";
       thumb.appendChild(renderThumb(m, h));
@@ -6581,14 +6786,10 @@ function renderBrowse() {
       info.innerHTML = `<b>${h.zh}</b><span>${h.counts.f} 面${h.twin ? " · 双晶" : ""}</span>`;
       card.appendChild(thumb);
       card.appendChild(info);
-      // 点晶体卡：载入该晶体 → 回工作区（卡片墙收起）
+      // 点外形卡：进晶形台（路由处理器负责载入该外形 + 典型色）
       card.onclick = () => {
-        selectMineral(m.id);
-        state.habitId = h.id;
-        state.mask = defMask(h);
-        applyHabitColor(h, m);      // 卡片墙点的是"晶体"：直接带该外形的典型颜色进来
-        rebuildGeometry(); syncPanels(); draw();
-        location.hash = "#/studio";
+        location.hash = "#/forms/" + m.id + "/" + h.id;
+        applyRoute();
       };
       grid.appendChild(card);
       n++;
@@ -6636,82 +6837,407 @@ function renderThumb(m, h) {
   }
   return cnv;
 }
-/* ── 路由 ── */
-function enterBrowse() {
-  const wasBrowse = document.body.classList.contains("browse-mode");
-  const fromMuseum = document.body.classList.contains("museum-mode");
-  document.body.classList.add("browse-mode");
-  document.body.classList.remove("museum-mode");
-  state.museum = null;
-  MW = null;                            // 出矿物页：灯回到相机上（造型台的灯）
-  state.locAmbK = null; state.matrixCol = null; state.locTransp = null; state.locMound = null; state.locAlpha = null;
-  applySceneLights(state.bg);
-  if (fromMuseum) resetStudio();     // 卡片墙后面永远是干净的默认晶体台
-  state.turntable = false;
-  document.getElementById("museum").style.display = "none";
-  document.getElementById("browse").style.display = "";
-  if (!wasBrowse) resize();
-  renderBrowse();
-  markPtab("browse");
+/* ── 路由与三栏目视图 ──
+   矿物一览  #/minerals（总览）｜#/minerals/<矿>（矿物档案）
+   晶形一览  #/forms（66 张外形卡墙）｜#/forms/<矿>/<外形>（晶形台＝原造型台）
+   标本一览  #/specimens（按矿物分组：10 件产地标本实拍卡墙）｜#/specimens/<矿>/<产地>（3D 展柜；无产地＝代表晶体展台）
+   旧路由 #/browse、#/studio、#/m/...、#mineral=..&loc=.. 全部同步重定向。 */
+function setViewMode(mode) {   // "studio" | "browse" | "minerals" | "specimens" | "museum"
+  const b = document.body.classList;
+  b.toggle("museum-mode", mode === "museum");
+  b.toggle("browse-mode", mode === "browse");
+  b.toggle("minerals-mode", mode === "minerals");
+  b.toggle("specimens-mode", mode === "specimens");
+  const view = { museum: "museum", browse: "browse", minerals: "mineralView", specimens: "specimenView" };
+  for (const [m, id] of Object.entries(view)) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = (mode === m) ? "" : "none";
+  }
 }
-function enterStudio() {
-  if (document.body.classList.contains("browse-mode") || document.body.classList.contains("museum-mode")) {
-    const fromMuseum = document.body.classList.contains("museum-mode");
-    document.body.classList.remove("browse-mode", "museum-mode");
-    document.getElementById("browse").style.display = "none";
-    document.getElementById("museum").style.display = "none";
+function currentMode() {
+  const b = document.body.classList;
+  if (b.contains("museum-mode")) return "museum";
+  if (b.contains("browse-mode")) return "browse";
+  if (b.contains("minerals-mode")) return "minerals";
+  if (b.contains("specimens-mode")) return "specimens";
+  return "studio";
+}
+function redirectHash(next) {
+  if (location.hash !== next) location.hash = next;
+  return applyRoute();
+}
+
+/* ── 矿物一览（#/minerals 总览 + #/minerals/<矿> 矿物档案）── */
+let mineralsBuilt = false;
+const coverHabitOf = (m) => (m.coverHabit && m.habits.find(h => h.id === m.coverHabit)) || m.habits[0];
+function renderMineralGallery() {
+  if (mineralsBuilt) return;
+  const grid = document.getElementById("minGrid");
+  grid.innerHTML = "";
+  for (const m of DATA.minerals) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "gcard mcard";
+    card.title = `${m.zh} · ${m.en} — 看矿物档案`;
+    card.dataset.mineral = m.id;
+    // 顶部 4:3 实拍封面（与矿物档案同一张）；无实拍回退代表外形渲染图 + 「示意渲染」
+    const thumb = photoThumb(m.photo, (m.photo && m.photo.caption) || m.zh, "", () => renderThumb(m, coverHabitOf(m)));
+    const info = document.createElement("div");
+    info.className = "ginfo";
+    const locN = (m.localities || []).length;
+    const hard = String((m.about || {}).hard || "").split("（")[0];
+    info.innerHTML = `<b>${m.zh}</b><span>${m.en} · ${m.formula}</span><i>${systemName(m.system)}晶系 · 硬度 ${hard || "—"} · ${m.habits.length} 种晶形 · ${locN ? locN + " 件标本" : "标本筹备中"}</i>`
+      + (photoSrc(m.photo) ? `<span class="gcred">© ${m.photo.credit} · ${m.photo.license}</span>` : "");
+    card.appendChild(thumb);
+    card.appendChild(info);
+    card.onclick = () => { location.hash = "#/minerals/" + m.id; applyRoute(); };
+    grid.appendChild(card);
+  }
+  mineralsBuilt = true;
+}
+function renderMineralProfile(mineralId) {
+  const m = DATA.minerals.find(x => x.id === mineralId);
+  if (!m) return false;
+  const a = m.about || {};
+  const h0 = coverHabitOf(m);
+  const locs = m.localities || [];
+  const mk = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  document.getElementById("mpTitle").textContent = `${m.zh} · ${m.en}`;
+  document.getElementById("mpSub").textContent = `${m.formula} · ${systemName(m.system)}晶系 · 点群 ${m.pointGroup}`;
+  const body = document.getElementById("mpBody");
+  body.innerHTML = "";
+  const wrap = mk("div", "mpgrid");
+  // 左：实拍主图（与矿物一览同一张）+ 图注与署名；无实拍回退代表外形渲染图 + 「示意渲染」
+  const fig = mk("div", "mpfig");
+  fig.appendChild(photoThumb(m.photo, (m.photo && m.photo.caption) || `${m.zh}（代表外形）`, "mpthumb", () => renderThumb(m, h0)));
+  if (photoSrc(m.photo)) {
+    if (m.photo.caption) fig.appendChild(mk("div", "mpcap", m.photo.caption));
+    const cr = mk("div", "mpcap mpcredit", `© ${m.photo.credit} · ${m.photo.license} · `);
+    const link = mk("a", null, " Wikimedia Commons");
+    link.href = m.photo.url || "#";
+    link.target = "_blank";
+    link.rel = "noopener";
+    cr.appendChild(link);
+    fig.appendChild(cr);
+  } else {
+    fig.appendChild(mk("div", "mpcap", `${h0.zh}（代表外形 · 示意渲染）`));
+  }
+  wrap.appendChild(fig);
+  // 右：基本信息 + 认识它五段
+  const info = mk("div", "mpinfo");
+  const name = mk("div", "mpname");
+  name.appendChild(mk("b", null, m.zh));
+  name.appendChild(mk("span", null, `${m.en} · ${m.formula}`));
+  info.appendChild(name);
+  const chips = mk("div", "mpchips");
+  const hard = String(a.hard || "—").split("（")[0];
+  const chipTexts = [
+    systemName(m.system) + "晶系", "点群 " + m.pointGroup, "硬度 " + hard,
+    (LUSTERS[m.luster] || {}).zh || "玻璃光泽",
+    (TRANSP.find(t => t.id === defaultTransp(m)) || {}).zh || "半透明",
+  ];
+  for (const t of chipTexts) chips.appendChild(mk("span", "mpchip", t));
+  info.appendChild(chips);
+  const section = (label, text) => {
+    if (!text) return;
+    const s = mk("div", "mpsec");
+    s.appendChild(mk("h4", null, label));
+    s.appendChild(mk("p", null, text));
+    info.appendChild(s);
+  };
+  section("它是什么", a.zh || "");
+  if ((m.intro || {}).zh && (m.intro || {}).zh !== a.zh) section("晶习一句话", m.intro.zh);
+  section("哪儿能见到", a.where);
+  section("有多硬", a.hard);
+  section("怎么认", a.spot);
+  wrap.appendChild(info);
+  body.appendChild(wrap);
+
+  // 内容块「晶形（N 种）」：全部外形小卡 → 晶形台；栏目总览链接只在块头
+  const fb = mk("div", "mpblk mforms");
+  const fbh = mk("div", "mpblk-h");
+  fbh.appendChild(mk("h4", null, `晶形（${m.habits.length} 种）`));
+  const bForms = mk("button", "mpmore", "在晶形一览里看 ›");
+  bForms.type = "button";
+  bForms.onclick = () => { formGalleryFocus = m.id; location.hash = "#/forms"; applyRoute(); };
+  fbh.appendChild(bForms);
+  fb.appendChild(fbh);
+  const fg = mk("div", "mpcards");
+  for (const h of m.habits) {
+    const card = mk("button", "gcard pcard");
+    card.type = "button";
+    card.title = `${m.zh} · ${h.zh} — 进晶形台`;
+    card.dataset.habit = h.id;
+    const t = mk("div", "gthumb");
+    t.appendChild(renderThumb(m, h));
+    const gi = mk("div", "ginfo");
+    gi.innerHTML = `<b>${h.zh}</b><span>${h.counts.f} 面${h.twin ? " · 双晶" : ""}</span>`;
+    card.appendChild(t);
+    card.appendChild(gi);
+    card.onclick = () => { location.hash = "#/forms/" + m.id + "/" + h.id; applyRoute(); };
+    fg.appendChild(card);
+  }
+  fb.appendChild(fg);
+  body.appendChild(fb);
+
+  // 内容块「标本（M 件）」：产地标本小卡（实拍缩略图 + 标本名 + 样式）→ 标本展柜；无标本则说明筹备中
+  const sb = mk("div", "mpblk mspecs");
+  const sbh = mk("div", "mpblk-h");
+  sbh.appendChild(mk("h4", null, `标本（${locs.length} 件）`));
+  sb.appendChild(sbh);
+  if (locs.length) {
+    const sg = mk("div", "mpcards");
+    for (const l of locs) {
+      const card = mk("button", "gcard scard");
+      card.type = "button";
+      const title = l.title || l.zh;
+      card.title = `${title} — 进入标本展柜` + (l.photo && l.photo.ref ? "（" + l.photo.ref + "）" : "");
+      card.dataset.loc = l.id;
+      const h = m.habits.find(x => x.id === l.habitId) || h0;
+      card.appendChild(photoThumb(l.photo, title, "", () => renderThumb(m, h)));
+      const gi = mk("div", "ginfo");
+      gi.innerHTML = `<b>${title}</b><i>${l.styleZh || l.style || ""}</i>`
+        + (photoSrc(l.photo) ? `<span class="gcred">© ${l.photo.credit} · ${l.photo.license}</span>` : "")
+        + (photoSrc(l.photo) && l.photo.ref ? `<span class="gcred">${l.photo.ref}</span>` : "");
+      card.appendChild(gi);
+      card.onclick = () => { location.hash = "#/specimens/" + m.id + "/" + l.id; applyRoute(); };
+      sg.appendChild(card);
+    }
+    sb.appendChild(sg);
+  } else {
+    sb.appendChild(mk("span", "mpnone", "标本筹备中 — 暂无真实产地标本数据"));
+  }
+  body.appendChild(sb);
+  return true;
+}
+function enterMinerals(mineralId) {
+  if (mineralId && !DATA.minerals.find(x => x.id === mineralId)) return redirectHash("#/minerals");
+  const prev = currentMode();
+  const fromMuseum = prev === "museum";
+  if (fromMuseum) {
     state.museum = null;
-    MW = null;                          // 出矿物页：灯回到相机上（造型台的灯）
+    MW = null;
     state.locAmbK = null; state.matrixCol = null; state.locTransp = null; state.locMound = null; state.locAlpha = null;
     applySceneLights(state.bg);
-    // 从标本页回来：重置为该矿物的默认晶体台（第一外形+空组合+浅灰影棚底）。
-    // 例外：mLoad「带当前组合去造型台」显式携带（CARRY_COMBO）
+    resetStudio();
+  }
+  state.turntable = false;
+  setViewMode("minerals");
+  if (prev !== "minerals") resize();
+  const pops = document.getElementById("pops");
+  if (pops && pops.classList.contains("show")) { try { closePop(); } catch (e) {} }
+  renderMineralGallery();
+  if (mineralId) {
+    renderMineralProfile(mineralId);
+    document.getElementById("minListWrap").style.display = "none";
+    document.getElementById("minProfile").style.display = "";
+  } else {
+    document.getElementById("minListWrap").style.display = "";
+    document.getElementById("minProfile").style.display = "none";
+    const ov = document.getElementById("mineralView");
+    if (ov) ov.scrollTop = 0;
+  }
+  markPtab("minerals");
+}
+
+/* ── 标本一览（#/specimens 标本卡墙；#/specimens/<矿>[/<产地>] 展柜由 enterMineralPage 负责）── */
+const specimenEntries = () => {
+  const out = [];
+  for (const m of DATA.minerals) for (const l of (m.localities || [])) out.push({ m, loc: l });
+  return out;
+};
+let specimensBuilt = false;
+function renderSpecimens() {
+  if (specimensBuilt) return;
+  const entries = specimenEntries();
+  const missing = DATA.minerals.filter(m => !(m.localities || []).length).length;
+  document.getElementById("specSub").textContent = `Specimens — ${entries.length} 件产地标本 · ${new Set(entries.map(e => e.m.id)).size} 种矿物`;
+  const grid = document.getElementById("specGrid");
+  grid.innerHTML = "";
+  // 按矿物分组（DATA.minerals 顺序）：组头 = .bhead（矿物名 + 晶系 · 件数 · 矿物档案 ›，点组头进矿物档案）
+  for (const m of DATA.minerals) {
+    const locs = m.localities || [];
+    if (!locs.length) continue;
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "bhead";
+    head.dataset.mineral = m.id;
+    head.title = m.zh + " — 看矿物档案";
+    head.innerHTML = `<b>${m.zh}</b><span>${m.en} · ${m.formula}</span><i>${systemName(m.system)} · ${locs.length} 件标本 · 矿物档案 ›</i>`;
+    head.onclick = () => { location.hash = "#/minerals/" + m.id; applyRoute(); };
+    grid.appendChild(head);
+    for (const loc of locs) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "gcard scard";
+      card.dataset.mineral = m.id;
+      card.dataset.loc = loc.id;
+      const title = loc.title || loc.zh;
+      card.title = `${title} — 进入标本展柜` + (loc.photo && loc.photo.ref ? "（" + loc.photo.ref + "）" : "");
+      // 卡面缩略图 = 该产地实拍标本照（不再是所声明晶习的单晶渲染图）；无实拍回退渲染 + 「示意渲染」
+      const h = m.habits.find(x => x.id === loc.habitId) || m.habits[0];
+      const thumb = photoThumb(loc.photo, title, "", () => renderThumb(m, h));
+      const info = document.createElement("div");
+      info.className = "ginfo";
+      info.innerHTML = `<b>${title}</b><span>${m.zh} · ${loc.en || ""}</span><i>${loc.styleZh || loc.style || ""}</i>`
+        + (photoSrc(loc.photo) ? `<span class="gcred">© ${loc.photo.credit} · ${loc.photo.license}</span>` : "")
+        + (photoSrc(loc.photo) && loc.photo.ref ? `<span class="gcred">${loc.photo.ref}</span>` : "");
+      card.appendChild(thumb);
+      card.appendChild(info);
+      card.onclick = () => { location.hash = "#/specimens/" + m.id + "/" + loc.id; applyRoute(); };
+      grid.appendChild(card);
+    }
+  }
+  document.getElementById("specFoot").textContent = `其余 ${missing} 种矿物的标本影像筹备中（不伪造卡片）。`;
+  specimensBuilt = true;
+}
+
+/* ── 栏目视图切换 ── */
+let formGalleryFocus = null;   // 「在晶形一览里看 ›」（矿物档案晶形块头）进晶形一览时，滚动到该矿物分组
+function enterGallery(mode) {   // "browse"（晶形一览总览）| "specimens"（标本一览）
+  const prev = currentMode();
+  const fromMuseum = prev === "museum";
+  if (fromMuseum) {
+    state.museum = null;
+    MW = null;                            // 出展柜：灯回到相机上（工作台的灯）
+    state.locAmbK = null; state.matrixCol = null; state.locTransp = null; state.locMound = null; state.locAlpha = null;
+    applySceneLights(state.bg);
+    resetStudio();                        // 卡片墙后面永远是干净的默认晶体台
+  } else {
+    state.museum = null;                  // 保险：卡片墙不是展柜
+  }
+  state.turntable = false;
+  setViewMode(mode);
+  if (prev !== mode) resize();
+  if (mode === "browse") {
+    renderBrowse();
+    if (formGalleryFocus) {
+      const target = formGalleryFocus;
+      formGalleryFocus = null;
+      const grid = document.getElementById("browseGrid");
+      if (grid && grid.children) {
+        for (const c of grid.children) {
+          if (c.dataset && c.dataset.mineral === target) {
+            if (typeof c.scrollIntoView === "function") c.scrollIntoView({ block: "start" });
+            break;
+          }
+        }
+      }
+    }
+    markPtab("forms");
+  } else {
+    renderSpecimens();
+    const ov = document.getElementById("specimenView");
+    if (ov) ov.scrollTop = 0;
+    markPtab("specimens");
+  }
+}
+function enterBrowse() { enterGallery("browse"); }
+function enterSpecimens() { enterGallery("specimens"); }
+function enterStudio() {
+  const mode = currentMode();
+  if (mode !== "studio") {
+    const fromMuseum = mode === "museum";
+    setViewMode("studio");
+    state.museum = null;
+    MW = null;                          // 出展柜：灯回到相机上（工作台的灯）
+    state.locAmbK = null; state.matrixCol = null; state.locTransp = null; state.locMound = null; state.locAlpha = null;
+    applySceneLights(state.locRig || state.bg);
+    // 从展柜回来：重置为该矿物的默认晶体台（第一外形+空组合+浅灰影棚底）。
+    // 例外：mLoad「带当前组合去晶形一览」显式携带（CARRY_COMBO）
     if (fromMuseum && CARRY_COMBO) CARRY_COMBO = false;
     else if (fromMuseum) resetStudio();
+    // 晶形台自己选了展馆场景（或带组合从展柜出来）：贴台 + 世界系灯位跟着场景恢复
+    if (studioEnvOn()) { state.onTable = true; if (!MW) museumMWInit(); }
     resize(); syncPanels(); renderExtras(); draw();
   }
-  markPtab("studio");
+  markPtab("forms");
 }
-function enterPage(p, mid, locId) {
-  const browse = document.getElementById("browse");
-  const mus = document.getElementById("museum");
-  if (p === "browse") {
-    enterBrowse();
+/* 晶形台路由 #/forms/<矿>/<外形>：载入该矿物的该外形与典型色 */
+function enterWorkbench(mineralId, habitId) {
+  const m = DATA.minerals.find(x => x.id === mineralId);
+  if (!m) return redirectHash("#/forms");
+  const h = m.habits.find(x => x.id === habitId);
+  if (!h) return redirectHash("#/forms/" + m.id + "/" + m.habits[0].id);
+  const mode = currentMode();
+  if (mode === "museum" && CARRY_COMBO) {
+    // 「在晶形一览查看」：保留当前展柜里的组合（旧 mLoad 语义），只退出展柜模式
+    enterStudio();
     return;
   }
-  if (p === "mineral") {
-    if (document.body.classList.contains("museum-mode") && state.museum
-        && state.museum.mineralId === mid && (state.museum.locId || null) === (locId || null)) {
-      renderMuseum(); markPtab("mineral"); return;
-    }
-    markPtab("mineral");
-    enterMineralPage(mid, locId);
-    return;
-  }
-  // 工作区
-  browse.style.display = "none"; mus.style.display = "none";
-  enterStudio();
+  if (mode === "studio" && state.mineralId === m.id && state.habitId === h.id) { markPtab("forms"); return; }
+  if (mode !== "studio") enterStudio();
+  selectMineral(m.id);
+  state.habitId = h.id;
+  state.mask = defMask(h);
+  applyHabitColor(h, m);      // 点外形卡/深链进来：带该外形的典型颜色（变种习性→变种色）
+  applyHabitView(h);
+  rebuildGeometry(); syncPanels(); renderExtras(); draw();
+  markPtab("forms");
 }
-function markPtab(p) {
+function markPtab(p) {   // p: "minerals" | "forms" | "specimens"
   document.querySelectorAll("#tbPages .ptab").forEach(b => {
-    const page = b.dataset.page;
-    b.classList.toggle("on", page === p || (p === "studio" && false));
+    b.classList.toggle("on", b.dataset.page === p);
   });
+  if (document.body.dataset) document.body.dataset.ptab = p;
 }
 function applyRoute() {
-  const h = location.hash || "";
-  if (h === "#/studio") return enterPage("studio");
-  if (h.startsWith("#/m/")) {
-    const m = /^#\/m\/([\w-]+)(?:\/([\w-]+))?/.exec(h);
-    return enterPage("mineral", m[1], m[2]);
+  const raw = location.hash || "";
+  // 旧式深链 #mineral=<矿>&loc=<产地>：同步重定向到新路由
+  const legacy = /^#mineral=([\w-]+)(?:[&]loc=([\w-]+))?/.exec(raw);
+  if (legacy) return redirectHash(legacy[2] ? "#/specimens/" + legacy[1] + "/" + legacy[2] : "#/minerals/" + legacy[1]);
+  // 空 hash → 默认首页：矿物一览
+  if (raw === "" || raw === "#" || raw === "#/") {
+    try { history.replaceState(null, "", location.pathname + location.search + "#/minerals"); }
+    catch (e) { location.hash = "#/minerals"; }
+    return applyRoute();
   }
-  const legacy = /^#mineral=([\w-]+)(?:[&]loc=([\w-]+))?/.exec(h);
-  if (legacy) { location.hash = "#/m/" + legacy[1] + (legacy[2] ? "/" + legacy[2] : ""); return; }
-  if (h === "#/browse" || h === "" || h === "#") {
-    if (h === "") { try { history.replaceState(null, "", location.pathname + location.search + "#/browse"); } catch (e) {} }
-    return enterPage("browse");
+  if (raw === "#/browse") return redirectHash("#/minerals");
+  if (raw === "#/studio") {
+    // 旧造型台深链：保留当前矿物/外形选择，归位到晶形台
+    enterStudio();
+    const canon = "#/forms/" + state.mineralId + "/" + state.habitId;
+    if (location.hash !== canon) location.hash = canon;
+    return;
   }
-  return enterPage("browse");
+  if (raw.startsWith("#/m/")) {
+    const m = /^#\/m\/([\w-]+)(?:\/([\w-]+))?/.exec(raw);
+    if (!m) return redirectHash("#/minerals");
+    return redirectHash(m[2] ? "#/specimens/" + m[1] + "/" + m[2] : "#/minerals/" + m[1]);
+  }
+  if (raw === "#/minerals") return enterMinerals(null);
+  if (raw.startsWith("#/minerals/")) {
+    const mm = /^#\/minerals\/([\w-]+)/.exec(raw);
+    return enterMinerals(mm ? mm[1] : null);
+  }
+  if (raw === "#/forms") return enterBrowse();
+  if (raw.startsWith("#/forms/")) {
+    const fm = /^#\/forms\/([\w-]+)(?:\/([\w-]+))?/.exec(raw);
+    if (!fm) return redirectHash("#/forms");
+    if (!fm[2]) {
+      const mm = DATA.minerals.find(x => x.id === fm[1]);
+      if (!mm) return redirectHash("#/forms");
+      return redirectHash("#/forms/" + mm.id + "/" + mm.habits[0].id);
+    }
+    return enterWorkbench(fm[1], fm[2]);
+  }
+  if (raw === "#/specimens") return enterSpecimens();
+  if (raw.startsWith("#/specimens/")) {
+    const sm = /^#\/specimens\/([\w-]+)(?:\/([\w-]+))?/.exec(raw);
+    if (!sm) return redirectHash("#/specimens");
+    const mid = sm[1], lid = sm[2] || null;
+    if (currentMode() === "museum" && state.museum
+        && state.museum.mineralId === mid && (state.museum.locId || null) === lid) {
+      renderMuseum(); markPtab("specimens"); return;
+    }
+    return enterMineralPage(mid, lid);
+  }
+  return redirectHash("#/minerals");
 }
 window.addEventListener("hashchange", applyRoute);
 
@@ -6720,17 +7246,35 @@ bindExtras();
   const mb = document.getElementById("mBack");
   if (mb && !mb.dataset.done) {
     mb.dataset.done = "1";
-    mb.onclick = () => { location.hash = "#/studio"; applyRoute(); };   // 返回工作区
+    mb.onclick = () => { location.hash = "#/specimens"; applyRoute(); };   // 返回标本一览
+  }
+  const mpb = document.getElementById("mpBack");
+  if (mpb && !mpb.dataset.done) {
+    mpb.dataset.done = "1";
+    mpb.onclick = () => { location.hash = "#/minerals"; applyRoute(); };   // 矿物档案 → 返回矿物一览
   }
   for (const b of document.querySelectorAll("#tbPages .ptab")) {
     if (b.dataset.done) continue;
     b.dataset.done = "1";
-    b.onclick = () => { location.hash = b.dataset.page === "browse" ? "#/browse" : "#/m/" + state.mineralId; applyRoute(); };
+    b.onclick = () => {
+      const p = b.dataset.page;
+      location.hash = p === "minerals" ? "#/minerals" : p === "forms" ? "#/forms" : "#/specimens";
+      applyRoute();
+    };
   }
   const ml = document.getElementById("mLoad");
   if (ml && !ml.dataset.done) {
     ml.dataset.done = "1";
-    ml.onclick = () => { CARRY_COMBO = true; location.hash = "#/studio"; applyRoute(); };   // 带当前组合去造型台（不还原快照）
+    ml.onclick = () => {
+      CARRY_COMBO = true;
+      location.hash = "#/forms/" + state.mineralId + "/" + state.habitId;
+      applyRoute();   // 带当前组合去晶形一览（不还原快照）
+    };
+  }
+  const wbp = document.getElementById("wbProfile");
+  if (wbp && !wbp.dataset.done) {
+    wbp.dataset.done = "1";
+    wbp.onclick = () => { location.hash = "#/minerals/" + state.mineralId; applyRoute(); };   // 晶形台 → 当前矿物的矿物档案
   }
 }
 function syncPanels() {
@@ -6741,7 +7285,9 @@ function syncPanels() {
   document.getElementById("optEdges").checked = state.edges;
   document.getElementById("optStri").checked = state.striations;
   document.getElementById("optSpin").checked = state.spin;
-  document.getElementById("optLMove").checked = state.lightMove;
+  const lm = document.getElementById("optLMove");
+  lm.checked = state.lightMove;
+  lm.disabled = studioEnvOn();        // 展馆场景：灯钉在世界系，相机灯绕行不适用
   const lv = document.getElementById("optLightVis");
   if (lv) lv.checked = state.lightVis;
   const twinRow = document.getElementById("twinRow");
@@ -6770,10 +7316,17 @@ function syncPanels() {
   renderTransp();
   renderInclusions();
   renderForms();      // 曾经漏掉这一行：初始化与换矿物后单形列表都是空的，点了也没反应
-  renderAbout();      // 「认识它」：换矿物时同步科普文案
   renderExtras();     // 组：附加晶体列表与参数
   renderLight();
+  renderStudioScene();   // 晶形台「场景」节（空白影棚 / 展馆四场景 + 打灯/展台控件）
   renderSwatches();
+  // 晶形台左栏「矿物档案 ›」入口跟着当前矿物走
+  const wbp = document.getElementById("wbProfile");
+  if (wbp) {
+    wbp.title = `${m.zh} · ${m.en} — 看矿物档案：它是什么、哪儿能见到、全部晶形与标本`;
+    const ws = document.getElementById("wbProfileSub");
+    if (ws) ws.textContent = `${m.zh} · ${m.en}`;
+  }
 
   const kv = document.getElementById("dataKV");
   kv.innerHTML = `
@@ -6785,8 +7338,10 @@ function syncPanels() {
   `;
 
   const hud = document.getElementById("hud");
+  // 晶形台（studio）与标本展柜（museum）共用这块画布 HUD：面包屑首词跟着页面走
+  const stage = currentMode() === "museum" ? "标本展柜" : "晶形台";
   hud.innerHTML = `
-    <div class="t1">${m.zh} · ${h.zh}<span>${m.en} / ${h.en}</span></div>
+    <div class="t1">${stage} · ${m.zh} · ${h.zh}<span>${m.en} / ${h.en}</span></div>
     <div class="t2">${systemName(m.system)} · 点群 ${m.pointGroup} · ${h.forms.length} 种单形${
       h.twin ? ` · 双晶 ${twinLawLabel(h.twin)}` : ""}</div>
     <div class="t3">${variant().counts.v} 顶点 · ${variant().counts.e} 棱 · ${variant().counts.f} 面</div>
