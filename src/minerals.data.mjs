@@ -503,6 +503,16 @@ export const MINERALS = [
           { hkl: [0, 0, 1], k: 1.55, idx: "{0001}", zh: "底面", en: "Pinacoid" },
         ],
       },
+      {   // 克什米尔之王（King of Kashmir，HMNS.GMR.7000 / Fine Minerals 18464）的晶形：
+        // 粗壮六方柱 m 占主导、a 柱只切出窄倒角、平底 {0001}——粗壮柱状，长径比约 3.0（实测 fm01 多根柱体：宽约 1/3 高）
+        id: "stout", zh: "粗柱状（克什米尔型）", en: "Stout prismatic (Kashmir-type)",
+        note: "k 面距语义：k 小 = 面距近 = 面大（六方晶系 |G(110)|=2|G(100)|，a 柱 k 须取 m 的 1.87 倍才成窄倒角）。粗壮六方柱 {10-10} 占绝对主导（面积约 68%），{11-20} 只在棱角切出窄倒角（约 19%），{0001} 是平齐的底面端头（约 14%）——克什米尔之王（King of Kashmir）海蓝宝石的典型晶形：柱身粗壮（长径比约 3.0）、端面平底常带生长台阶、柱面有纵向生长纹。比例按 Fine Minerals 官方图 fm01 多根柱体的实测均值取定。",
+        forms: [
+          { hkl: [1, 0, 0], k: 0.62, idx: "{10-10}", zh: "六方柱 m（主板面）", en: "Prism" },
+          { hkl: [1, 1, 0], k: 1.165, idx: "{11-20}", zh: "六方柱 a（窄倒角）", en: "Prism" },
+          { hkl: [0, 0, 1], k: 1.74, idx: "{0001}", zh: "底面（平底端面）", en: "Basal pinacoid" },
+        ],
+      },
       {   // SMORF Beryl_MH217（Pingwu, China——摩根石产地）：Tabular {001} 板状
         id: "morganite", zh: "摩根石型（板状）", en: "Morganite-type (tabular)",
         color: "#e790b3",                              // 摩根石的粉
@@ -519,28 +529,129 @@ export const MINERALS = [
         id: "kashmir",
         zh: "巴基斯坦 · 斯卡都（克什米尔）", en: "Skardu, Gilgit-Baltistan, Pakistan",
         title: "克什米尔之王",                     // 标本名（标本页与分享卡的主角）
-        style: "parallel", styleZh: "直立并生",
-        habitId: "prismatic-long",
+        style: "crown", styleZh: "冠式丛生",
+        habitId: "stout",
         setup: {
-          base: "matrix", bg: "black", zoom: 0.46, sizeCM: 20,      // 黑底标本照：白色石英长石基质 + 蓝绿柱体
-          restPose: false,                              // 直立并生（实拍里柱体全部站姿）
-          transp: "transl",                             // 半透明：蓝绿体色在黑场上"发光"
-          ambK: 1.7,                                    // 背光辉光：环境抬亮，柱体像从内部透出蓝绿
-          matrixCol: [0.66, 0.64, 0.58],                // 白色石英-长石基质（黑场上读作"被照亮的白"）
-          extras: [                                     // 环主晶体一圈（主晶体半宽~0.67，柱体要越过它才探头）
-            { mineralId: "beryl", habitId: "prismatic-long", pos: [1.18, 0, 0.68], scale: 0.66, yaw: 8 },
-            { mineralId: "beryl", habitId: "prismatic-long", pos: [0.85, 0, -1.05], scale: 0.56, yaw: -12 },
-            { mineralId: "beryl", habitId: "prismatic-long", pos: [-0.82, 0, -0.98], scale: 0.50, yaw: 4 },
-            { mineralId: "beryl", habitId: "prismatic-long", pos: [-1.05, 0, 0.72], scale: 0.44, yaw: 18 },
+          // 克什米尔之王（King of Kashmir / Ann Hamman Aquamarine，HMNS.GMR.7000）：45 × 80 × 55 cm，白色钠长石母岩浅碗 + 44 根海蓝宝冠式丛生 + 11 根烟晶/石英 + 28 块钠长石白块/碗沿碎块 + 9 片正长石莲座薄板
+          base: "matrix", bg: "black", zoom: 0.60, sizeCM: 80,   // 黑底标本照；sizeCM 取标本宽度 80 cm；椭圆浅碗宽 6.7u ≈ 6.7×12.3 cm
+          restPose: false,                              // 晶簇围绕主晶直立丛生
+          transp: "transl",                             // 半透明：浓蓝绿体色在黑场上"发光"
+          color: "#0e94b4",                             // 实拍取样：暗面 #006378、中间 #0093ab、亮面 #38b2ca 的浓蓝绿（偏 cyan-blue）
+          ambK: 1.25,                                   // 环境抬亮：黑场上柱体像从内部透出蓝绿
+          matrixCol: [1.78, 1.75, 1.66],                // 白色钠长石-云母母岩浅碗（黑场上读作"被照亮的白"）
+          sink: 0.10,                                   // 附加晶体底端埋进母岩（×scale）：不露下端晶头
+          mound: { R: 3.3, H: 0.54, K: 0.58, SINK: 0.72, ex: 1, ey: 0.5, bowl: { floor: 0.55, inU: 0.48, rimU: 0.9, wallPow: 1.4, hi: 1.1 } },   // 椭圆浅碗：平底（floor）+ 内坡（inU→rimU）+ 圆环碗沿 + 外壁陡落；ey 0.50 压扁成 6.9×3.5 的椭圆
+          extras: [
+            // 共 91 颗 + 主晶 = 92：按 Fine Minerals 官方图 fm01（2000×2000）逐晶体像素测量摆位，深度层次取自 vram 高机位与慕尼黑展图 fig08
+            // 所有实例两两 SAT 正间隙（最小 0.025 模型单位），互不穿插；yaw 正 = 顶端向右倾、pitch 正 = 向前倾
+            // ── 海蓝宝 · 左侧高柱组（L1 大柱 / L2 左后 / L3 窄柱 / L4 斜倾大柱 / L5 前左矮粗柱） ──
+            { mineralId: "beryl", habitId: "stout", pos: [-2.100, 0.180, 0], scale: 0.90, yaw: -3.0, pitch: -2.0, spin: 12, color: "#1798bd", alpha: 0.86 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-2.540, 0.720, 0], scale: 0.64, yaw: -7.0, pitch: -3.0, spin: 20, color: "#2aa7c4", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-1.750, -0.300, 0], scale: 0.52, yaw: 2.0, pitch: 4.0, spin: 35, color: "#3db3cc", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "stout", pos: [-0.696, 0.296, 0], scale: 0.72, yaw: 20.0, pitch: -4.0, spin: 8, color: "#1a9ec2", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "stout", pos: [-1.344, -0.666, 0], scale: 0.55, yaw: 4.0, pitch: 8.0, spin: 40, color: "#63c4d8", alpha: 0.8 },
+            // ── 海蓝宝 · 中部与右侧高柱组（M3 小柱 / C1 大高柱 / C2 右后高柱 + 肩柱 / C3 右缘外倾粗柱） ──
+            { mineralId: "beryl", habitId: "aquamarine", pos: [0.405, 0.281, 0], scale: 0.58, yaw: 5.0, pitch: 0.0, spin: 18, color: "#259fc1", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "stout", pos: [0.869, 0.334, 0], scale: 0.90, yaw: 2.0, pitch: -2.0, spin: 28, color: "#1495ba", alpha: 0.86 },
+            { mineralId: "beryl", habitId: "stout", pos: [1.780, 0.606, 0], scale: 0.84, yaw: 12.0, pitch: -2.0, spin: 5, color: "#1b9fc4", alpha: 0.85 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [1.262, 0.606, 0], scale: 0.70, yaw: 9.0, pitch: 2.0, spin: 42, color: "#33aac8", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "stout", pos: [2.256, -0.086, 0], scale: 0.68, yaw: 38.0, pitch: 4.0, spin: 24, color: "#22a3c6", alpha: 0.82 },
+            // ── 海蓝宝 · 右前矮柱与斜块簇 ──
+            { mineralId: "beryl", habitId: "aquamarine", pos: [0.760, -0.307, 0], scale: 0.74, yaw: 10.0, pitch: 6.0, spin: 15, color: "#239fc4", alpha: 0.8 },
+            { mineralId: "beryl", habitId: "stout", pos: [1.005, -0.750, 0], scale: 0.64, yaw: 22.0, pitch: 12.0, spin: 50, color: "#2ba9c8", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "stout", pos: [1.343, -0.993, 0], scale: 0.42, yaw: 16.0, pitch: 8.0, spin: 30, color: "#44b6cf", alpha: 0.8 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [1.703, -0.531, 0], scale: 0.64, yaw: 15.0, pitch: 4.0, spin: 60, color: "#55bfd5", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "stout", pos: [0.429, -0.584, 0], scale: 0.66, yaw: 8.0, pitch: 10.0, spin: 8, color: "#1f9fc2", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "stout", pos: [2.111, -0.477, 0], scale: 0.40, yaw: 25.0, pitch: 10.0, spin: 10, color: "#3bb0cc", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [2.001, -0.714, 0], scale: 0.46, yaw: 30.0, pitch: 14.0, spin: 25, color: "#58c0d6", alpha: 0.8 },
+            { mineralId: "beryl", habitId: "prismatic", pos: [1.907, -1.197, 0], scale: 0.26, yaw: -10.0, pitch: 25.0, spin: 30, color: "#68c6d8", alpha: 0.8 },
+            { mineralId: "beryl", habitId: "stout", pos: [2.365, -1.079, 0], scale: 0.32, yaw: 42.0, pitch: 6.0, spin: 15, color: "#2ba7c7", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [1.640, -1.375, 0], scale: 0.42, yaw: 14.0, pitch: 16.0, spin: 40, color: "#49b8d0", alpha: 0.8 },
+            // ── 海蓝宝 · 后排与缝隙补位小柱 ──
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-0.979, 0.621, 0], scale: 0.44, yaw: -8.0, pitch: -4.0, spin: 12, color: "#1c97b8", alpha: 0.85 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [0.637, 0.661, 0], scale: 0.40, yaw: 6.0, pitch: -4.0, spin: 30, color: "#2aa4c4", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [1.204, 0.933, 0], scale: 0.48, yaw: -4.0, pitch: -2.0, spin: 44, color: "#37adc9", alpha: 0.83 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-0.738, -0.255, 0], scale: 0.36, yaw: 12.0, pitch: 6.0, spin: 50, color: "#4cb9d1", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "stout", pos: [0.549, 1.287, 0], scale: 0.40, yaw: -6.0, pitch: -6.0, spin: 20, color: "#1d99bb", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "stout", pos: [-0.570, -0.580, 0], scale: 0.66, yaw: -4.0, pitch: 4.0, spin: 22, color: "#1b9cc0", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "stout", pos: [0.131, 0.562, 0], scale: 0.56, yaw: 2.0, pitch: -4.0, spin: 36, color: "#1e9fc2", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [0.557, -0.010, 0], scale: 0.64, yaw: 6.0, pitch: 2.0, spin: 10, color: "#28a4c4", alpha: 0.83 },
+            { mineralId: "beryl", habitId: "stout", pos: [1.083, -0.223, 0], scale: 0.56, yaw: 8.0, pitch: 6.0, spin: 48, color: "#3bb1cc", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-1.550, 0.380, 0], scale: 0.52, yaw: -6.0, pitch: 0.0, spin: 30, color: "#1b9cbe", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-1.910, 0.920, 0], scale: 0.48, yaw: -10.0, pitch: -4.0, spin: 40, color: "#24a2c2", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [1.347, 0.305, 0], scale: 0.50, yaw: 4.0, pitch: 2.0, spin: 18, color: "#2da8c7", alpha: 0.83 },
+            { mineralId: "beryl", habitId: "stout", pos: [-0.400, -0.933, 0], scale: 0.38, yaw: 0.0, pitch: 8.0, spin: 20, color: "#45b6cf", alpha: 0.82 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-0.236, 0.882, 0], scale: 0.46, yaw: -2.0, pitch: -2.0, spin: 52, color: "#219ebf", alpha: 0.84 },
+            { mineralId: "beryl", habitId: "aquamarine", pos: [-1.810, 0.550, 0], scale: 0.44, yaw: -8.0, pitch: 0.0, spin: 14, color: "#2ba6c5", alpha: 0.83 },
+            // ── 海蓝宝 · 左前碗沿淡蓝绿粗晶块群（低矮、大倾角、磨砂感） ──
+            { mineralId: "beryl", habitId: "prismatic", pos: [-2.460, -0.673, 0], scale: 0.26, yaw: -55.0, pitch: -10.0, spin: 20, color: "#8dc4c2", alpha: 0.9 },
+            { mineralId: "beryl", habitId: "prismatic", pos: [-2.740, -0.380, 0], scale: 0.23, yaw: -72.0, pitch: -4.0, spin: 40, color: "#7ab3b4", alpha: 0.92 },
+            { mineralId: "beryl", habitId: "prismatic", pos: [-2.187, -1.086, 0], scale: 0.23, yaw: -38.0, pitch: 12.0, spin: 0, color: "#9ccbc8", alpha: 0.9 },
+            { mineralId: "beryl", habitId: "prismatic", pos: [-2.519, -0.988, 0], scale: 0.26, yaw: -28.0, pitch: 24.0, spin: 15, color: "#86bcbc", alpha: 0.9 },
+            { mineralId: "beryl", habitId: "stout", pos: [-1.686, -1.074, 0], scale: 0.40, yaw: -24.0, pitch: 28.0, spin: 30, color: "#9fd0cd", alpha: 0.86 },
+            { mineralId: "beryl", habitId: "prismatic", pos: [-2.043, -0.837, 0], scale: 0.24, yaw: -18.0, pitch: 16.0, spin: 50, color: "#aed8d5", alpha: 0.86 },
+            { mineralId: "beryl", habitId: "prismatic", pos: [-1.868, -1.196, 0], scale: 0.22, yaw: -15.0, pitch: 20.0, spin: 10, color: "#93c6c4", alpha: 0.88 },
+            { mineralId: "beryl", habitId: "prismatic", pos: [-2.760, -0.727, 0], scale: 0.22, yaw: -30.0, pitch: 18.0, spin: 60, color: "#a2cecb", alpha: 0.86 },
+            // ── 烟晶 / 石英（后排烟晶 S1/S2/S3、左后棕烟晶 + 灰白石英、前中直立石英尖与细针） ──
+            { mineralId: "quartz", habitId: "prismatic-long", pos: [-0.387, 1.388, 0], scale: 0.80, yaw: -4.0, pitch: -4.0, spin: 15, color: "#b7ab9d", alpha: 0.78 },
+            { mineralId: "quartz", habitId: "prismatic-long", pos: [0.100, 1.081, 0], scale: 0.62, yaw: 4.0, pitch: -6.0, spin: 45, color: "#cfc2ab", alpha: 0.76 },
+            { mineralId: "quartz", habitId: "prismatic-long", pos: [0.680, 0.948, 0], scale: 0.50, yaw: 10.0, pitch: -2.0, spin: 12, color: "#d9cdb6", alpha: 0.74 },
+            { mineralId: "quartz", habitId: "prismatic-long", pos: [2.084, 1.215, 0], scale: 0.98, yaw: -7.0, pitch: -6.0, spin: 24, color: "#c4b6a5", alpha: 0.8 },
+            { mineralId: "quartz", habitId: "prismatic-long", pos: [-1.570, 1.180, 0], scale: 0.42, yaw: -6.0, pitch: -4.0, spin: 25, color: "#9a8572", alpha: 0.78 },
+            { mineralId: "quartz", habitId: "prismatic-long", pos: [-1.258, 1.017, 0], scale: 0.44, yaw: -12.0, pitch: 0.0, spin: 50, color: "#d4d3cc", alpha: 0.72 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.730, -1.380, 0], scale: 0.44, yaw: 0.0, pitch: 16.0, spin: 20, color: "#cfc9bf", alpha: 0.7 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.551, -1.501, 0], scale: 0.30, yaw: 4.0, pitch: 22.0, spin: 40, color: "#d9d2c8", alpha: 0.68 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.505, -1.178, 0], scale: 0.34, yaw: -2.0, pitch: 10.0, spin: 10, color: "#bfd0d6", alpha: 0.72 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.051, -0.691, 0], scale: 0.32, yaw: 3.0, pitch: 6.0, spin: 12, color: "#d6e0e1", alpha: 0.66 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.021, -0.531, 0], scale: 0.28, yaw: -4.0, pitch: 4.0, spin: 33, color: "#cdd9db", alpha: 0.66 },
+            // ── 钠长石白色晶块 / 碗沿碎块 / 淡绿云母片 / 右缘白岩块 ──
+            { mineralId: "albite", habitId: "tabular", pos: [-1.269, -0.042, 0], scale: 0.22, yaw: -20.0, pitch: 55.0, spin: 20, color: "#ecebe4", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [-1.190, -1.280, 0], scale: 0.26, yaw: 8.0, pitch: 32.0, spin: 35, color: "#e9e6de", alpha: 0.97 },
+            { mineralId: "albite", habitId: "tabular", pos: [-1.533, -1.405, 0], scale: 0.17, yaw: -15.0, pitch: 30.0, spin: 10, color: "#ecebe4", alpha: 0.96 },
+            { mineralId: "albite", habitId: "tabular", pos: [-0.740, -1.520, 0], scale: 0.14, yaw: 20.0, pitch: 34.0, spin: 50, color: "#e4e1d8", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [-2.076, -1.218, 0], scale: 0.16, yaw: -25.0, pitch: 26.0, spin: 15, color: "#e3d3c9", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [-1.147, 0.704, 0], scale: 0.18, yaw: 15.0, pitch: -5.0, spin: 30, color: "#d6d4b6", alpha: 0.93 },
+            { mineralId: "albite", habitId: "tabular", pos: [3.108, -0.215, 0], scale: 0.24, yaw: 20.0, pitch: 44.0, spin: 10, color: "#e8e7e0", alpha: 0.96 },
+            { mineralId: "albite", habitId: "tabular", pos: [3.137, 0.320, 0], scale: 0.27, yaw: 15.0, pitch: 36.0, spin: 40, color: "#dedcd4", alpha: 0.96 },
+            { mineralId: "albite", habitId: "tabular", pos: [2.942, -0.623, 0], scale: 0.19, yaw: 30.0, pitch: 48.0, spin: 20, color: "#e4e2da", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [2.810, 0.080, 0], scale: 0.15, yaw: 10.0, pitch: 52.0, spin: 50, color: "#c5c296", alpha: 0.92 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.377, 0.752, 0], scale: 0.14, yaw: -10.0, pitch: -10.0, spin: 25, color: "#b3b078", alpha: 0.9 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.674, -1.540, 0], scale: 0.24, yaw: 14.0, pitch: 34.0, spin: 15, color: "#eae6da", alpha: 0.96 },
+            { mineralId: "albite", habitId: "tabular", pos: [1.058, -1.511, 0], scale: 0.28, yaw: -8.0, pitch: 30.0, spin: 35, color: "#eceae2", alpha: 0.96 },
+            { mineralId: "albite", habitId: "tabular", pos: [1.290, -1.389, 0], scale: 0.26, yaw: 22.0, pitch: 36.0, spin: 50, color: "#e6ddc6", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [1.663, -0.940, 0], scale: 0.22, yaw: -16.0, pitch: 32.0, spin: 20, color: "#e8dfc9", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [-0.369, -1.340, 0], scale: 0.15, yaw: -12.0, pitch: 44.0, spin: 30, color: "#e7e5dd", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [2.017, -0.934, 0], scale: 0.15, yaw: 20.0, pitch: 22.0, spin: 15, color: "#e8d9ac", alpha: 0.94 },
+            { mineralId: "albite", habitId: "tabular", pos: [2.459, -0.921, 0], scale: 0.14, yaw: -18.0, pitch: 26.0, spin: 40, color: "#decda4", alpha: 0.94 },
+            { mineralId: "albite", habitId: "tabular", pos: [2.278, -0.670, 0], scale: 0.13, yaw: 5.0, pitch: -8.0, spin: 60, color: "#efe2c4", alpha: 0.94 },
+            // ── 前中奶油色正长石莲座（放射薄板 + 奶油色小块） ──
+            { mineralId: "albite", habitId: "tabular", pos: [-0.206, -1.572, 0], scale: 0.19, yaw: 15.0, pitch: 26.0, spin: 12, color: "#e7d9bd", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.103, -1.592, 0], scale: 0.21, yaw: -10.0, pitch: 24.0, spin: 35, color: "#dfcfae", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.387, -1.589, 0], scale: 0.20, yaw: 22.0, pitch: 18.0, spin: 55, color: "#ece0c8", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.832, -1.207, 0], scale: 0.17, yaw: -15.0, pitch: 28.0, spin: 20, color: "#d9c6a2", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.187, -0.883, 0], scale: 0.17, yaw: 8.0, pitch: 34.0, spin: 40, color: "#e4d5b6", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.226, -1.255, 0], scale: 0.19, yaw: -12.0, pitch: 22.0, spin: 10, color: "#e8dcc2", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.511, -0.907, 0], scale: 0.16, yaw: 20.0, pitch: 30.0, spin: 60, color: "#e1cfa7", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [0.716, -1.039, 0], scale: 0.14, yaw: -8.0, pitch: 32.0, spin: 25, color: "#ecd9b0", alpha: 0.95 },
+            { mineralId: "albite", habitId: "tabular", pos: [-0.145, -1.072, 0], scale: 0.23, yaw: 5.0, pitch: 30.0, spin: 15, color: "#ebe5d6", alpha: 0.95 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [-0.134, -1.440, 0], scale: 0.21, yaw: -32.0, pitch: 48.0, spin: 0, color: "#e6d7b8", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [0.048, -1.510, 0], scale: 0.23, yaw: 8.0, pitch: 58.0, spin: 20, color: "#efe3ca", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [0.365, -1.505, 0], scale: 0.22, yaw: 28.0, pitch: 52.0, spin: 60, color: "#ddc9a4", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [0.527, -1.336, 0], scale: 0.19, yaw: 48.0, pitch: 56.0, spin: 15, color: "#e2d0ae", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [-0.109, -0.944, 0], scale: 0.18, yaw: -18.0, pitch: 40.0, spin: 40, color: "#e9dcc0", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [0.263, -1.141, 0], scale: 0.19, yaw: 16.0, pitch: 68.0, spin: 30, color: "#e4d3b2", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [0.499, -1.470, 0], scale: 0.17, yaw: 36.0, pitch: 46.0, spin: 50, color: "#efe0c6", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [0.099, -1.600, 0], scale: 0.20, yaw: -8.0, pitch: 54.0, spin: 10, color: "#e8d8b6", alpha: 0.94 },
+            { mineralId: "orthoclase", habitId: "tabular", pos: [0.534, -1.201, 0], scale: 0.18, yaw: 14.0, pitch: 42.0, spin: 5, color: "#e5d4b4", alpha: 0.94 },
           ],
         },
         text: {
-          zh: "传奇海蓝宝石标本「克什米尔之王」：多根长柱状海蓝宝石直立并生，从白色石英-长石基质上拔地而起。颜色是罕见的饱和蓝绿——比常见海蓝宝的淡蓝深得多、又比祖母绿偏蓝；晶体全透明、{0001} 平坦端面带生长台阶，转动时像一小片蓝绿色的水晶森林。产地为巴基斯坦斯卡都地区（克什米尔）的花岗岩晶洞。",
-          en: "The legendary “King of Kashmir” aquamarine: a cluster of long prismatic aquamarines standing upright from a white quartz-feldspar matrix. The color is a rare saturated blue-green, far deeper than common aquamarine yet bluer than emerald. Fully transparent crystals with flat {0001} terminations, from granite pockets in Skardu, Kashmir, Pakistan.",
+          zh: "传奇海蓝宝石标本「克什米尔之王」（King of Kashmir，休斯顿自然科学博物馆藏，Ann Hamman Aquamarine）：30 余根粗壮六方柱海蓝宝石从白色钠长石-云母母岩的浅碗里呈冠式丛生——后排高柱直冲到 28 厘米主晶的高度，前排矮柱与块柱向外倾伏；柱面有纵向生长纹，端头是平底 {0001} 端面并常带生长台阶。后排几根烟晶石英带锥头探出，前中一簇奶油色长石花簇与碗沿淡绿云母片相呼应。颜色是罕见的浓蓝绿，七成以上晶体通透，九成以上未经修复。产自巴基斯坦北部 Gilgit-Baltistan 斯卡都地区的 Shigar Valley / Braldu Valley Nyet-Bruk（Goan）花岗伟晶岩晶洞。",
+          en: "The legendary “King of Kashmir” aquamarine (Ann Hamman Aquamarine, HMNS.GMR.7000): more than thirty stout hexagonal prisms of aquamarine rise in a crown-like cluster from a white albite-mica bowl — tall pillars at the back reaching the height of the 28 cm main crystal, short blocky and outward-leaning prisms at the front. Prism faces carry vertical growth striations, and the terminations are flat, stepped {0001} pinacoids. Smoky quartz points with pyramid tips peek out behind, with a cream feldspar rosette in the centre-front and pale green mica flakes along the rim. The colour is a rare saturated blue-green, over 70% of the crystals are gem-clear, and more than 90% of the specimen is unrepaired. From granite pegmatite pockets at Nyet-Bruk (Goan), Braldu Valley / Shigar Valley, Skardu, Gilgit-Baltistan, Pakistan.",
         },
-        features: ["长柱状并生", "饱和蓝绿", "白色石英长石基质"],
-        source: "fine_mineral_show 实拍（King of Kashmir）；Mindat Shigar District",
-        confidence: "medium", checked: "2026-10",
+        features: ["冠式丛生", "粗壮六方柱 · 平底端面", "浓蓝绿", "白色母岩浅碗 + 烟晶"],
+        source: "Fine Minerals International 18464（King of Kashmir）官方图版；休斯顿自然科学博物馆 HMNS.GMR.7000；Mindat Shigar / Braldu Valley",
+        confidence: "high", checked: "2026-12",
       },
     ],
   },
@@ -558,11 +669,12 @@ export const MINERALS = [
       { zh: "紫水晶", en: "Amethyst", hex: "#8b5cb0" },
       { zh: "黄水晶", en: "Citrine", hex: "#d9a441" },
       { zh: "烟晶", en: "Smoky", hex: "#6b5a52" },
+      { zh: "绿泥石包裹", en: "Chlorite included", hex: "#bfd8c8" },
       { zh: "芒果", en: "Mango", hex: "#f0b445", mango: true },
     ],
     intro: {
-      zh: "点群 32 没有对称中心也没有镜面，所以 r {10-11} 与 z {01-11} 是两个不同单形，在锥面上交替出现——r 面通常比 z 面大（z 面长得快反而缩小），锥面呈三方外观。道芬律双晶会把这种交替抹平，变成六个等大锥面的伪六方外观。日本律双晶的两个 c 轴夹角 84°33′。",
-      en: "Point group 32 has neither a centre nor a mirror plane, so r {10-11} and z {01-11} are two distinct forms alternating along c. Japan-law twins meet at 84°33′ between the c axes.",
+      zh: "点群 32 没有对称中心也没有镜面，所以 r {10-11} 与 z {01-11} 是两个不同单形，在锥面上交替出现——r 面通常比 z 面大（z 面长得快反而缩小），锥面呈三方外观。石英最常见的是 r+m+z 聚形；三方双锥 s {11-21} 与三方偏方面体 x {51-61} 虽常出现，却通常只是小面：s 夹在 r 与 z 之间，x 落在 r 面的左下或右下角（右形 {51-61}，左形 {61-51}），是判断左右形的标志。道芬律双晶会把 r/z 交替抹平，变成六个等大锥面的伪六方外观。日本律双晶的两个 c 轴夹角 84°33′。",
+      en: "Point group 32 has neither a centre nor a mirror plane, so r {10-11} and z {01-11} are two distinct forms alternating along c. The commonest combination is r+m+z; the trigonal bipyramid s {11-21} and trigonal trapezohedron x {51-61} are frequent but typically small faces — s lies between r and z, x sits at the lower left/right corner of r and reveals handedness. Japan-law twins meet at 84°33′ between the c axes.",
     },
     about: {
       zh: "地壳里第二多的矿物，长成一根六方柱、两头收尖——也就是「水晶」这个名字的来源。紫水晶的紫色是铁杂质加天然辐照做出来的，加热到两三百度就褪色成黄水晶。",
@@ -573,12 +685,24 @@ export const MINERALS = [
     habits: [
       {
         id: "prismatic-long", zh: "长柱状", en: "Long prismatic",
+        note: "石英最常见的完整聚形 r+m+z+s+x（Mindat min-3337 Fig.4）：m 六方柱 + r/z 菱面体收尖，s、x 各自作为小面修在棱角上——s 夹在 r 与 z 之间，x 落在 r 面的角上。",
         forms: [
-          { hkl: [1, 0, 0], k: 0.40, idx: "{10-10}", zh: "六方柱", en: "Prism" },
+          { hkl: [1, 0, 0], k: 0.34, idx: "{10-10}", zh: "六方柱", en: "Prism" },
           { hkl: [1, 0, 1], k: 0.85, idx: "{10-11}", zh: "菱面体 r", en: "Rhombohedron r" },
           { hkl: [0, 1, 1], k: 0.95, idx: "{01-11}", zh: "菱面体 z", en: "Rhombohedron z" },
-          { hkl: [1, 1, 1], k: 1.15, idx: "{11-21}", zh: "三方双锥 s", en: "Trigonal bipyramid s", off: true },
-          { hkl: [5, 1, 1], k: 2.65, idx: "{51-61}", zh: "三方偏方面体 x", en: "Trigonal trapezohedron x", off: true },
+          { hkl: [1, 1, 1], k: 1.14, idx: "{11-21}", zh: "三方双锥 s", en: "Trigonal bipyramid s" },
+          { hkl: [5, 1, 1], k: 2.40, idx: "{51-61}", zh: "三方偏方面体 x", en: "Trigonal trapezohedron x" },
+        ],
+      },
+      {   // Veracruz 紫水晶的典型晶习：r+m+z+s+x 完整聚形的细长变体，长径比约 5.8
+        id: "slender", zh: "纤细柱状", en: "Slender prismatic",
+        note: "石英 r+m+z+s+x 完整聚形（同 Mindat min-3337 Fig.4）的细长变体，韦拉克鲁斯紫水晶的典型晶习：六方柱 m 极度拉长，长径比接近 6；顶端由 r/z 菱面体收成尖锥，s、x 仍只作小面修在棱角上。",
+        forms: [
+          { hkl: [1, 0, 0], k: 0.20, idx: "{10-10}", zh: "六方柱", en: "Prism" },
+          { hkl: [1, 0, 1], k: 1.06, idx: "{10-11}", zh: "菱面体 r", en: "Rhombohedron r" },
+          { hkl: [0, 1, 1], k: 1.08, idx: "{01-11}", zh: "菱面体 z", en: "Rhombohedron z" },
+          { hkl: [1, 1, 1], k: 1.20, idx: "{11-21}", zh: "三方双锥 s", en: "Trigonal bipyramid s" },
+          { hkl: [5, 1, 1], k: 1.90, idx: "{51-61}", zh: "三方偏方面体 x", en: "Trigonal trapezohedron x" },
         ],
       },
       {
@@ -641,11 +765,11 @@ export const MINERALS = [
         id: "tessin", zh: "提契诺型", en: "Tessin",
         note: "quartzpage 的 Tessin habit（以瑞士提契诺州命名，Pennine 阿尔卑斯又称 Penninic habit）：六方柱向晶头方向连续变细——陡菱面体 {20-21}/{02-21} 与 m 柱面交替出现，顶端的 r/z 面因此很小。约 500 °C、富含 CO₂ 的流体中缓慢生长，常带宏嵌晶结构；提契诺型晶体几乎从不显道芬律习性。",
         forms: [
-          { hkl: [1, 0, 0], k: 0.55, idx: "{10-10}", zh: "六方柱", en: "Prism" },
-          { hkl: [2, 0, 1], k: 1.45, idx: "{20-21}", zh: "陡菱面体", en: "Steep rhombohedron" },
-          { hkl: [0, 2, 1], k: 1.45, idx: "{02-21}", zh: "陡菱面体（互补）", en: "Steep rhombohedron (compl.)" },
-          { hkl: [1, 0, 1], k: 1.15, idx: "{10-11}", zh: "菱面体 r", en: "Rhombohedron r" },
-          { hkl: [0, 1, 1], k: 1.15, idx: "{01-11}", zh: "菱面体 z", en: "Rhombohedron z" },
+          { hkl: [1, 0, 0], k: 0.36, idx: "{10-10}", zh: "六方柱", en: "Prism" },
+          { hkl: [2, 0, 1], k: 1.15, idx: "{20-21}", zh: "陡菱面体", en: "Steep rhombohedron" },
+          { hkl: [0, 2, 1], k: 1.15, idx: "{02-21}", zh: "陡菱面体（互补）", en: "Steep rhombohedron (compl.)" },
+          { hkl: [1, 0, 1], k: 0.98, idx: "{10-11}", zh: "菱面体 r", en: "Rhombohedron r" },
+          { hkl: [0, 1, 1], k: 0.98, idx: "{01-11}", zh: "菱面体 z", en: "Rhombohedron z" },
         ],
       },
       {
@@ -716,46 +840,113 @@ export const MINERALS = [
     ],
     localities: [
       {
-        id: "mango",
-        zh: "哥伦比亚 · 芒果水晶", en: "Mango quartz, Colombia",
-        style: "parallel", styleZh: "柱状并生",
-        habitId: "prismatic-long",
+        id: "veracruz",
+        zh: "墨西哥 · 韦拉克鲁斯紫水晶", en: "Veracruz amethyst, Piedra Parada, Mexico",
+        style: "cluster", styleZh: "放射晶簇",
+        habitId: "slender",
         setup: {
-          base: "matrix", bg: "black", zoom: 0.5, sizeCM: 14,
-          rig: "showcase", ambK: 0.85, transp: "clear",
-          color: "mango",
-          matrixCol: [0.58, 0.55, 0.50],
+          base: "matrix", bg: "black", zoom: 0.80, sizeCM: 11,
+          rig: "showcase", ambK: 1.0, transp: "transl",
+          color: "amethyst",
+          matrixCol: [0.55, 0.49, 0.34],      // 蚀变安山岩/绿帘石质褐黄基质（参考 photo-173650）
+          sink: 0.28,
+          // 参考 photo-173650/173935：十几根纤细柱从基质上呈放射扇形张开。晶体是实体，彼此不许穿透：
+          // 分成三层深度（y = 0 / -0.32 / +0.32），同层内按 yaw 从外到内单调张开、根部横向错开，
+          // 层与层之间 y 方向半厚之和小于 0.32（slender 半厚 0.149·scale），保证任意两颗都留有间隙。
+          // pos.x = 根部.x + sin(yaw)·scale（pos 是晶体中心不是根）；根部错开在基质表面，不再挤在一点。
           extras: [
-            { mineralId: "quartz", habitId: "prismatic-long", pos: [0.78, 0, 0.22], scale: 0.62, yaw: 10 },
-            { mineralId: "quartz", habitId: "prismatic-long", pos: [-0.66, 0, -0.30], scale: 0.5, yaw: -16 },
-            { mineralId: "quartz", habitId: "prismatic", pos: [-0.42, 0, 0.55], scale: 0.36, yaw: 24 },
+            // 中景层 y = 0：主晶体两侧各两根撑起主扇形
+            { mineralId: "quartz", habitId: "slender", pos: [-0.603, 0.00, 0.00], scale: 0.86, yaw: -15 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.603, 0.00, 0.00], scale: 0.86, yaw: 15 },
+            { mineralId: "quartz", habitId: "slender", pos: [-1.237, 0.00, 0.00], scale: 0.86, yaw: -44 },
+            { mineralId: "quartz", habitId: "slender", pos: [1.237, 0.00, 0.00], scale: 0.86, yaw: 44 },
+            // 前景层 y = -0.32：六根小柱填在扇形前面
+            { mineralId: "quartz", habitId: "slender", pos: [-1.258, -0.32, 0.00], scale: 0.52, yaw: -76 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.985, -0.32, 0.00], scale: 0.77, yaw: -44.9 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.312, -0.32, 0.00], scale: 0.71, yaw: -13.1 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.321, -0.32, 0.00], scale: 0.69, yaw: 14.3 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.883, -0.32, 0.00], scale: 0.72, yaw: 49.9 },
+            { mineralId: "quartz", habitId: "slender", pos: [1.270, -0.32, 0.00], scale: 0.57, yaw: 81.3 },
+            // 后景层 y = +0.32：五根从主晶体背后探出
+            { mineralId: "quartz", habitId: "slender", pos: [-1.133, 0.32, 0.00], scale: 0.57, yaw: -59.8 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.784, 0.32, 0.00], scale: 0.75, yaw: -32.8 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.029, 0.32, 0.00], scale: 0.50, yaw: 0.6 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.521, 0.32, 0.00], scale: 0.69, yaw: 27 },
+            { mineralId: "quartz", habitId: "slender", pos: [1.065, 0.32, 0.00], scale: 0.62, yaw: 57.9 },
           ],
         },
         text: {
-          zh: "哥伦比亚中部山区独有的品种：无色透明的水晶柱，顶端被金黄色浸染——像切开的芒果，果肉黄得最浓的地方在晶头。浸染由铁氧化物沿晶体生长方向富集在端部形成，颜色从柱底的清水色一路渐浓到顶端的芒果黄。晶型与普通水晶无异，全部价值都在这一抹黄上。",
-          en: "A Colombian specialty: colourless rock crystal with golden-yellow staining concentrated at the terminations, like a sliced mango, deepest at the head. Iron oxides enrich toward the tips; the prism itself is ordinary quartz.",
+          zh: "墨西哥韦拉克鲁斯州 Tatatila 市 Piedra Parada（传统上以 Las Vigas 之名行销）的紫水晶：十几根细长玻璃质水晶柱着生在蚀变安山岩/绿帘石基质上，呈放射扇形张开。柱身近无色、越往上紫色越浓，饱和的紫只聚在菱面体晶头——典型的 r+m+z 聚形，s/x 只作小面修在棱角上；柱面横纹清晰。紫水晶的紫色来自微量铁（Fe⁴⁺）经天然辐照形成色心，加热就褪色。",
+          en: "Amethyst from Piedra Parada, Tatatila Municipality, Veracruz (traditionally sold as Las Vigas amethyst): a radiating fan of slender glassy prisms on altered andesite/epidote matrix. The shafts are nearly colourless and the saturated violet concentrates at the rhombohedral terminations — the classic r+m+z combination with s/x only as small modifying faces; horizontal striations are visible on the prisms.",
         },
-        features: ["晶头金黄浸染", "无色柱体渐变", "哥伦比亚独有"],
-        source: "用户参考视频（Ziga Mineral: great Mango Quartz specimen）；Mindat Colombia",
-        confidence: "medium", checked: "2026-10",
+        features: ["细长柱放射晶簇", "紫晶头·清水柱身", "基质着生"],
+        source: "Mindat locentry-517 / photo-173650 / photo-173935；Mindat min-3337 Quartz；EarthWonders Piedra Parada 指南",
+        confidence: "medium", checked: "2026-12",
+      },
+      {
+        id: "mango",
+        zh: "哥伦比亚 · 芒果水晶", en: "Mango quartz, Colombia",
+        style: "parallel", styleZh: "柱状并生",
+        habitId: "needle",
+        setup: {
+          base: "matrix", bg: "black", zoom: 0.75, sizeCM: 14,
+          rig: "showcase", ambK: 0.85, transp: "clear",
+          color: "mango",
+          matrixCol: [0.60, 0.40, 0.22],      // 铁染的橙褐色灰岩（参考标本的基质）
+          // 附加晶体埋深（×scale）：底部晶头高 0.129·scale，再留 0.03 余量，
+          // 整个底端晶头没进岩丘表面以下——着生在基质上的晶体是单端，不露另一个晶头
+          sink: 0.16,
+          // 针状晶习比长柱细一半多（对边宽 0.30 : 长 2），附加晶体跟着往里收；y 方向错开，晶簇才不是一张纸片。
+          // 参考标本是十几根针柱围着主晶体成簇——根数从 4（主+3）加到 11（主+10）：大针 7 根撑轮廓，另外 3 根小针填缝，大小/远近错落
+          extras: [
+            { mineralId: "quartz", habitId: "needle", pos: [0.42, 0.14, 0.22], scale: 0.85, yaw: 10 },
+            { mineralId: "quartz", habitId: "needle", pos: [-0.40, -0.20, -0.30], scale: 0.7, yaw: -16 },
+            { mineralId: "quartz", habitId: "needle", pos: [-0.12, 0.36, 0.55], scale: 0.5, yaw: 24 },
+            { mineralId: "quartz", habitId: "needle", pos: [0.26, -0.30, 0.05], scale: 0.78, yaw: 30 },
+            { mineralId: "quartz", habitId: "needle", pos: [-0.36, 0.22, -0.15], scale: 0.62, yaw: -32 },
+            { mineralId: "quartz", habitId: "needle", pos: [0.64, -0.10, 0.20], scale: 0.55, yaw: 42 },
+            { mineralId: "quartz", habitId: "needle", pos: [-0.62, 0.02, 0.25], scale: 0.45, yaw: -8 },
+            { mineralId: "quartz", habitId: "needle", pos: [0.08, -0.34, 0.10], scale: 0.40, yaw: 3 },
+            { mineralId: "quartz", habitId: "needle", pos: [-0.20, 0.14, 0.05], scale: 0.34, yaw: -6 },
+            { mineralId: "quartz", habitId: "needle", pos: [0.46, 0.24, 0.12], scale: 0.38, yaw: 20 },
+          ],
+        },
+        text: {
+          zh: "哥伦比亚 Boyacá 省 Cabiche 矿区的特产：细长的针柱状水晶，晶头被橙黄色色素浸染、不透明，柱身仍然无色透明——像切开的芒果，黄只染在朝上的晶头。色素集中在晶头（成分说法不一：铁的氧化物或埃洛石），往下渐回清水色。晶簇着生在铁染基质上，底端埋进岩里、不发育晶头，都是单端晶体。",
+          en: "A specialty of Cabiche, Boyacá, Colombia: slender needle-prismatic quartz whose terminations are stained opaque orange-yellow while the prism stays water-clear — like a sliced mango, the colour sits only at the upper termination. The cluster grows on iron-stained matrix; the lower ends are buried and single-terminated.",
+        },
+        features: ["晶头橙黄不透明", "细长针柱", "柱身无色透明"],
+        source: "Fine Art Minerals（Cabiche, Quipama, Boyacá）；The Crystal Council；Mindat Colombia",
+        confidence: "medium", checked: "2026-12",
       },
       {
         id: "arkansas",
         zh: "美国 · 阿肯色水晶山区", en: "Crystal Mountains, Arkansas, USA",
         style: "parallel", styleZh: "平行连生",
-        habitId: "prismatic-long",
+        habitId: "slender",
         setup: {
-          base: "none", bg: "black",
+          base: "matrix", bg: "black", zoom: 0.94, sizeCM: 16,
+          rig: "showcase", ambK: 1.0, transp: "clear",
+          color: "#e6eef6",
+          matrixCol: [0.61, 0.56, 0.46],      // 浅褐黄砂岩基质
+          sink: 0.24,
+          // 平行连生：几根细长柱几乎同向（偏角仅 ±9° 内），分三层深度错开根部（y = 0 / -0.34 / +0.34），
+          // 同层相邻柱心距 > 0.38（细柱直径约 0.34·scale），彼此独立不穿插。
           extras: [
-            { mineralId: "quartz", habitId: "prismatic-long", pos: [0.78, 0, 0.2], scale: 0.8, yaw: 14 },
-            { mineralId: "quartz", habitId: "prismatic", pos: [-0.72, 0, -0.24], scale: 0.55, yaw: -22 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.514, 0.00, 0.00], scale: 0.90, yaw: -6 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.505, 0.00, 0.00], scale: 0.86, yaw: 7 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.503, -0.34, 0.00], scale: 0.74, yaw: -8 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.047, -0.34, 0.00], scale: 0.78, yaw: 2 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.524, -0.34, 0.00], scale: 0.60, yaw: 9 },
+            { mineralId: "quartz", habitId: "slender", pos: [-0.195, 0.34, 0.00], scale: 0.64, yaw: 4 },
+            { mineralId: "quartz", habitId: "slender", pos: [0.271, 0.34, 0.00], scale: 0.55, yaw: -3 },
           ],
         },
         text: {
-          zh: "沃希托山的砂岩晶脉（当地人叫 Crystal Mountains）是美国最著名的水晶产地：晶洞里成簇的长柱状水晶棱刃平直、透明度高，常以平行连生出现，大簇可达数百公斤。十九世纪中叶起商业开采至今，也是全世界收藏者亲手挖晶的圣地（Mount Ida、Hot Springs 一带）。",
-          en: "The quartz veins in the Ouachita sandstones (the \"Crystal Mountains\") are America's most famous quartz source: pockets yield clusters of long, straight, water-clear prisms, often in parallel growth; big clusters reach hundreds of pounds. Commercially mined since the mid-1800s and a mecca for dig-it-yourself collectors.",
+          zh: "沃希托山的砂岩晶脉（当地人叫 Crystal Mountains）是美国最著名的水晶产地：晶洞里成簇的长柱状水晶棱刃平直、水清无色、透明度极高，多根近乎平行地从浅色砂岩基质上拔起，底端埋进基质、只露朝上的晶头，大簇可达数百公斤。十九世纪中叶起商业开采至今，也是全世界收藏者亲手挖晶的圣地（Mount Ida、Hot Springs 一带）。",
+          en: "The quartz veins in the Ouachita sandstones (the \"Crystal Mountains\") are America's most famous quartz source: pockets yield clusters of long, straight, water-clear prisms growing almost parallel from pale sandstone matrix, single-terminated with their bases buried; big clusters reach hundreds of pounds. Commercially mined since the mid-1800s and a mecca for dig-it-yourself collectors.",
         },
-        features: ["长柱平行连生", "高透明", "砂岩晶洞"],
+        features: ["长柱平行连生", "无色高透明", "砂岩基质"],
         source: "Mindat article 1327；USGS Bull. 973-E（Engel, 1952）",
         confidence: "high", checked: "2026-10",
       },
@@ -763,18 +954,22 @@ export const MINERALS = [
         id: "tessin",
         zh: "瑞士 · 提契诺阿尔卑斯裂隙", en: "Alpine fissures, Tessin, Switzerland",
         style: "single", styleZh: "裂隙单晶",
-        habitId: "prismatic-short",
+        habitId: "tessin",
         setup: {
-          base: "none", bg: "black",
+          base: "matrix", bg: "black", zoom: 0.96, sizeCM: 13,
+          rig: "showcase", ambK: 1.05, transp: "transl",
+          color: "#cfe4d6",
+          matrixCol: [0.38, 0.46, 0.39],      // 裂隙壁上的绿泥石
+          sink: 0.18,
           extras: [
-            { mineralId: "quartz", habitId: "prismatic-short", pos: [0.85, 0, -0.18], scale: 0.6, yaw: 100 },
+            { mineralId: "quartz", habitId: "tessin", pos: [0.716, 0.08, 0.04], scale: 0.46, yaw: 12 },  // 根部退到主晶体半宽之外，不穿插
           ],
         },
         text: {
-          zh: "片岩里的阿尔卑斯型裂隙（几厘米宽的透镜状空腔）孕育了「提契诺习形」（Tessin habit）：柱体短粗、陡峭的菱面体 r/z 极度发育，晶体常横卧在晶洞壁上，绿泥石包裹让它带一层淡绿。Gries、Bedretto 谷是经典产地；这类裂隙也是「晶体为什么长在缝里」的教科书现场。",
-          en: "Alpine-type fissures (lens-shaped cm-scale cavities) in schist host the \"Tessin habit\": stubby prisms with strongly developed steep rhombohedra, lying across the cavity walls, often tinged pale green by chlorite inclusions. Classic sites include the Gries and Bedretto valleys.",
+          zh: "以瑞士提契诺州命名的「提契诺习形」（Tessin habit）：陡菱面体 {20-21}/{02-21} 与六方柱面交替出现，柱体向晶头方向连续变细，顶端的 r/z 菱面体因此很小——不是普通的短粗柱状。晶体本身无色透明，只因绿泥石包裹带一层淡绿，单晶为主，着生在片岩裂隙的绿泥石壁上、底端埋入。Gries、Bedretto 谷是经典产地；提契诺型晶体几乎从不显道芬律双晶。",
+          en: "The \"Tessin habit\" (named after Tessin, Switzerland): steep rhombohedra {20-21}/{02-21} alternate with prism faces so the prism tapers continuously toward a small r/z termination — not a stubby ordinary prism. The crystal is colourless, tinted pale green only by chlorite inclusions, mostly single crystals rooted in chlorite-coated fissure walls. Classic sites include the Gries and Bedretto valleys; Tessin-habit quartz practically never shows Dauphiné twinning.",
         },
-        features: ["短柱 Tessin 习形", "陡菱面体发育", "阿尔卑斯型裂隙"],
+        features: ["Tessin 习形（陡菱面体收尖）", "淡绿无色", "绿泥石裂隙壁"],
         source: "Mindat loc-342794（Corno Gries）；Mindat glossary: alpine-type fissure；quartzpage.de",
         confidence: "high", checked: "2026-10",
       },
